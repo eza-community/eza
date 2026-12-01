@@ -208,8 +208,10 @@ pub enum QuoteStyle {
     /// Don't ever quote file names.
     NoQuotes,
 
-    /// Use single quotes for file names that contain spaces and no single quotes
-    /// Use double quotes for file names that contain single quotes.
+    /// Use single quotes for file names that contain spaces and no single quotes.
+    /// Use double quotes for file names that contain single quotes but no
+    /// double quotes. When a name contains both, escape each embedded single
+    /// quote as `'\''` and wrap the name in single quotes, matching GNU ls.
     QuoteSpaces,
 }
 

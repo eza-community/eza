@@ -16,8 +16,27 @@ pub fn escape(
     quote_style: QuoteStyle,
 ) {
     let bits_starting_length = bits.len();
-    let needs_quotes = string.contains(' ') || string.contains('\'');
-    let quote_bit = good.paint(if string.contains('\'') { "\"" } else { "\'" });
+    let has_single_quote = string.contains('\'');
+    let has_double_quote = string.contains('"');
+    // A name that contains both quote characters cannot be wrapped in either
+    // delimiter unchanged: `"julia's "file".txt"` is not a valid shell word.
+    // GNU ls prints that name as `'julia'\''s "file".txt'`. Do the same, and
+    // only when quotes are actually being added (`--no-quotes` shows the raw
+    // name).
+    // <https://github.com/eza-community/eza/issues/1482>
+    let shell_escape_single_quotes =
+        quote_style != QuoteStyle::NoQuotes && has_single_quote && has_double_quote;
+    let string = if shell_escape_single_quotes {
+        string.replace('\'', "'\\''")
+    } else {
+        string
+    };
+    let needs_quotes = string.contains(' ') || has_single_quote;
+    let quote_bit = good.paint(if has_single_quote && !has_double_quote {
+        "\""
+    } else {
+        "'"
+    });
 
     if string
         .chars()
@@ -65,6 +84,18 @@ pub fn get_hyperlink_start_tag(abs_path: &str) -> String {
 mod test {
     use super::*;
 
+    fn rendered(name: &str, quote_style: QuoteStyle) -> String {
+        let mut bits = Vec::new();
+        escape(
+            name.to_owned(),
+            &mut bits,
+            Style::default(),
+            Style::default(),
+            quote_style,
+        );
+        bits.iter().map(ANSIString::as_str).collect()
+    }
+
     #[test]
     fn hyperlink_start_tag_escape_spaces() {
         assert_eq!(
@@ -72,6 +103,57 @@ mod test {
             format!(
                 "{HYPERLINK_OPENING_START}file:///folder%20name/file%20name{HYPERLINK_OPENING_END}"
             ),
+        );
+    }
+
+    #[test]
+    fn quotes_spaces_in_single_quotes() {
+        assert_eq!(
+            rendered("file name", QuoteStyle::QuoteSpaces),
+            "'file name'"
+        );
+    }
+
+    #[test]
+    fn quotes_single_quote_in_double_quotes() {
+        assert_eq!(
+            rendered("julia's file", QuoteStyle::QuoteSpaces),
+            "\"julia's file\""
+        );
+    }
+
+    #[test]
+    fn leaves_double_quotes_inside_single_quotes() {
+        assert_eq!(
+            rendered("say \"hi\" there", QuoteStyle::QuoteSpaces),
+            "'say \"hi\" there'"
+        );
+    }
+
+    /// A name containing both quote characters must stay a valid shell word.
+    /// GNU ls prints this as `'julia'\''s "file".txt'`.
+    /// <https://github.com/eza-community/eza/issues/1482>
+    #[test]
+    fn shell_escapes_names_with_both_quote_characters() {
+        assert_eq!(
+            rendered("julia's \"file\".txt", QuoteStyle::QuoteSpaces),
+            "'julia'\\''s \"file\".txt'"
+        );
+    }
+
+    #[test]
+    fn shell_escapes_both_quotes_around_control_characters() {
+        assert_eq!(
+            rendered("a'\n\"b", QuoteStyle::QuoteSpaces),
+            "'a'\\''\\n\"b'"
+        );
+    }
+
+    #[test]
+    fn no_quotes_does_not_rewrite_mixed_quotes() {
+        assert_eq!(
+            rendered("julia's \"file\".txt", QuoteStyle::NoQuotes),
+            "julia's \"file\".txt"
         );
     }
 }
