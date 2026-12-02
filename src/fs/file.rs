@@ -74,8 +74,8 @@ pub struct File<'dir> {
     /// path (following a symlink).
     pub path: PathBuf,
 
-    /// The cached filetype for this file
-    pub filetype: OnceLock<Option<std::fs::FileType>>,
+    /// The cached file type, initially from the directory entry if available.
+    pub filetype: OnceLock<Option<FileType>>,
 
     /// A cached `metadata` (`stat`) call for this file.
     ///
@@ -125,7 +125,7 @@ impl<'dir> File<'dir> {
         filename: FN,
         deref_links: bool,
         total_size: bool,
-        filetype: Option<std::fs::FileType>,
+        filetype: Option<FileType>,
     ) -> File<'dir>
     where
         PD: Into<Option<&'dir Dir>>,
@@ -271,10 +271,15 @@ impl<'dir> File<'dir> {
         }
     }
 
-    fn filetype(&self) -> Option<&std::fs::FileType> {
-        self.filetype
-            .get_or_init(|| self.metadata().as_ref().ok().map(|md| md.file_type()))
-            .as_ref()
+    fn filetype(&self) -> Option<FileType> {
+        // Directory entries can report a different type from stat.
+        if let Some(Ok(metadata)) = self.metadata.get() {
+            return Some(metadata.file_type());
+        }
+
+        *self
+            .filetype
+            .get_or_init(|| self.metadata().ok().map(std::fs::Metadata::file_type))
     }
 
     pub fn metadata(&self) -> Result<&std::fs::Metadata, &io::Error> {
@@ -294,7 +299,7 @@ impl<'dir> File<'dir> {
 
     /// Whether this file is a directory on the filesystem.
     pub fn is_directory(&self) -> bool {
-        self.filetype().is_some_and(std::fs::FileType::is_dir)
+        self.filetype().is_some_and(|filetype| filetype.is_dir())
     }
 
     /// Whether this file is a directory, or a symlink pointing to a directory.
@@ -335,7 +340,7 @@ impl<'dir> File<'dir> {
     /// Whether this file is a regular file on the filesystem — that is, not a
     /// directory, a link, or anything else treated specially.
     pub fn is_file(&self) -> bool {
-        self.filetype().is_some_and(std::fs::FileType::is_file)
+        self.filetype().is_some_and(|filetype| filetype.is_file())
     }
 
     /// The programming language this file is written in, worked out from its
@@ -374,31 +379,34 @@ impl<'dir> File<'dir> {
 
     /// Whether this file is a symlink on the filesystem.
     pub fn is_link(&self) -> bool {
-        self.filetype().is_some_and(FileType::is_symlink)
+        self.filetype()
+            .is_some_and(|filetype| filetype.is_symlink())
     }
 
     /// Whether this file is a named pipe on the filesystem.
     #[cfg(unix)]
     pub fn is_pipe(&self) -> bool {
-        self.filetype().is_some_and(FileTypeExt::is_fifo)
+        self.filetype().is_some_and(|filetype| filetype.is_fifo())
     }
 
     /// Whether this file is a char device on the filesystem.
     #[cfg(unix)]
     pub fn is_char_device(&self) -> bool {
-        self.filetype().is_some_and(FileTypeExt::is_char_device)
+        self.filetype()
+            .is_some_and(|filetype| filetype.is_char_device())
     }
 
     /// Whether this file is a block device on the filesystem.
     #[cfg(unix)]
     pub fn is_block_device(&self) -> bool {
-        self.filetype().is_some_and(FileTypeExt::is_block_device)
+        self.filetype()
+            .is_some_and(|filetype| filetype.is_block_device())
     }
 
     /// Whether this file is a socket on the filesystem.
     #[cfg(unix)]
     pub fn is_socket(&self) -> bool {
-        self.filetype().is_some_and(FileTypeExt::is_socket)
+        self.filetype().is_some_and(|filetype| filetype.is_socket())
     }
 
     /// Determine the full path resolving all symbolic links on demand.
@@ -1077,6 +1085,38 @@ mod modes {
     pub const STICKY: Mode = libc::S_ISVTX as Mode;
     pub const SETGID: Mode = libc::S_ISGID as Mode;
     pub const SETUID: Mode = libc::S_ISUID as Mode;
+}
+
+#[cfg(test)]
+mod filetype_test {
+    use super::File;
+    use std::fs;
+    use std::path::PathBuf;
+
+    #[test]
+    fn uses_metadata_type_after_it_has_been_read() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let hint = fs::symlink_metadata(directory.join("Cargo.toml"))
+            .unwrap()
+            .file_type();
+        let file = File::from_args(directory, None, None, false, false, Some(hint));
+
+        assert!(file.is_file());
+        assert!(file.metadata.get().is_none());
+        assert!(file.metadata().unwrap().is_dir());
+        assert!(file.is_directory());
+    }
+
+    #[test]
+    fn keeps_the_hint_after_a_metadata_error() {
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let hint = fs::symlink_metadata(&manifest).unwrap().file_type();
+        let path = manifest.join("child");
+        let file = File::from_args(path, None, None, false, false, Some(hint));
+
+        assert!(file.metadata().is_err());
+        assert!(file.is_file());
+    }
 }
 
 #[cfg(test)]
