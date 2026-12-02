@@ -8,6 +8,8 @@
 
 use chrono::prelude::*;
 use core::cmp::max;
+use std::env;
+use std::fmt::Write;
 use std::sync::LazyLock;
 use std::time::Duration;
 use unicode_width::UnicodeWidthStr;
@@ -72,7 +74,7 @@ impl TimeFormat {
             Self::FullISO                       => full(time),
             Self::Relative                      => relative(time),
             Self::Custom { non_recent, recent } => custom(
-                time, non_recent.as_str(), recent.as_deref()
+                time, non_recent.as_str(), recent.as_deref(), *CUSTOM_LOCALE
             ),
         };
     }
@@ -129,19 +131,48 @@ fn full(time: &DateTime<FixedOffset>) -> String {
     time.format("%Y-%m-%d %H:%M:%S.%f %z").to_string()
 }
 
-fn custom(time: &DateTime<FixedOffset>, non_recent_fmt: &str, recent_fmt: Option<&str>) -> String {
-    if let Some(recent_fmt) = recent_fmt {
-        if time.year() == *CURRENT_YEAR {
-            time.format(recent_fmt).to_string()
-        } else {
-            time.format(non_recent_fmt).to_string()
+fn custom(
+    time: &DateTime<FixedOffset>,
+    non_recent_fmt: &str,
+    recent_fmt: Option<&str>,
+    locale: Option<Locale>,
+) -> String {
+    let format = recent_fmt
+        .filter(|_| time.year() == *CURRENT_YEAR)
+        .unwrap_or(non_recent_fmt);
+
+    if let Some(locale) = locale {
+        let mut formatted = String::new();
+        // Some locale templates contain specifiers Chrono does not implement.
+        if write!(formatted, "{}", time.format_localized(format, locale)).is_ok() {
+            return formatted;
         }
+    }
+
+    time.format(format).to_string()
+}
+
+fn parse_locale(name: &str) -> Option<Locale> {
+    let Some((locale, encoding)) = name.split_once('.') else {
+        return name.parse().ok();
+    };
+
+    if let Some((_, modifier)) = encoding.split_once('@') {
+        format!("{locale}@{modifier}").parse().ok()
     } else {
-        time.format(non_recent_fmt).to_string()
+        locale.parse().ok()
     }
 }
 
 static CURRENT_YEAR: LazyLock<i32> = LazyLock::new(|| Local::now().year());
+
+static CUSTOM_LOCALE: LazyLock<Option<Locale>> = LazyLock::new(|| {
+    ["LC_ALL", "LC_TIME", "LANG"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .find(|value| !value.is_empty())
+        .and_then(|value| parse_locale(value.to_str()?))
+});
 
 static LOCALE: LazyLock<locale::Time> =
     LazyLock::new(|| locale::Time::load_user_locale().unwrap_or_else(|_| locale::Time::english()));
@@ -159,6 +190,43 @@ static MAX_MONTH_WIDTH: LazyLock<usize> = LazyLock::new(|| {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn locale_names_keep_modifiers_and_ignore_encodings() {
+        assert_eq!(parse_locale("fr_FR.UTF-8"), Some(Locale::fr_FR));
+        assert_eq!(parse_locale("sr_RS.UTF-8@latin"), Some(Locale::sr_RS_latin));
+        assert_eq!(parse_locale("C.UTF-8"), None);
+        assert_eq!(parse_locale("unknown-locale"), None);
+    }
+
+    #[test]
+    fn custom_timestamps_use_localized_names() {
+        let time = FixedOffset::east_opt(0)
+            .unwrap()
+            .with_ymd_and_hms(2026, 7, 14, 12, 34, 0)
+            .unwrap();
+        let format = "%A %d %B %Y %R %Z";
+        assert_eq!(
+            custom(&time, format, None, Some(Locale::fr_FR)),
+            "mardi 14 juillet 2026 12:34 +00:00"
+        );
+        assert_eq!(
+            custom(&time, format, None, None),
+            "Tuesday 14 July 2026 12:34 +00:00"
+        );
+    }
+
+    #[test]
+    fn custom_timestamps_fall_back_if_the_localized_template_is_unsupported() {
+        let time = FixedOffset::east_opt(0)
+            .unwrap()
+            .with_ymd_and_hms(2026, 7, 14, 12, 34, 0)
+            .unwrap();
+        assert_eq!(
+            custom(&time, "%x", None, Some(Locale::th_TH)),
+            time.format("%x").to_string()
+        );
+    }
 
     #[test]
     fn short_month_width_japanese() {

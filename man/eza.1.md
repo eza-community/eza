@@ -265,6 +265,10 @@ These options are available when running with `--long` (`-l`):
 
 `<FORMAT>` should be a chrono format string.  For details on the chrono format syntax, please read: https://docs.rs/chrono/latest/chrono/format/strftime/index.html .
 
+Custom timestamp formats use the first non-empty setting from `LC_ALL`, `LC_TIME`, or `LANG`, in that order.
+Locale-dependent fields use Chrono's built-in data, which can differ from the system's `date` command.
+Set `LC_ALL=C` for English formatting. English formatting is also used when Chrono does not support the locale or a template it uses.
+
 Alternatively, `<FORMAT>` can be a two line string, the first line will be used for non-recent files and the second for recent files.  E.g., if `<FORMAT>` is "`%Y-%m-%d %H<newline>--%m-%d %H:%M`", non-recent files => "`2022-12-30 13`", recent files => "`--09-30 13:34`".
 
 `--total-size`

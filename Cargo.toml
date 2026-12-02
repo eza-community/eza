@@ -85,7 +85,7 @@ name = "eza"
 
 [dependencies]
 rayon = "1.10.0"
-chrono = { version = "0.4.40", default-features = false, features = ["clock"] }
+chrono = { version = "0.4.40", default-features = false, features = ["clock", "unstable-locales"] }
 nu-ansi-term = { version = "0.50.1", features = [
   "serde",
   "derive_serde_style",
