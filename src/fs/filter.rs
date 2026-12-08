@@ -101,21 +101,29 @@ impl FileFilter {
 
         files.retain(|f| !self.ignore_patterns.is_ignored(&f.name));
         files.retain(|f| {
-            match (
-                self.flags.contains(&OnlyDirs),
-                self.flags.contains(&OnlyFiles),
-                self.flags.contains(&NoSymlinks),
-                self.flags.contains(&ShowSymlinks),
-            ) {
-                (true, false, false, false) => f.is_directory(),
-                (true, false, true, false) => f.is_directory(),
-                (true, false, false, true) => f.is_directory() || f.points_to_directory(),
-                (false, true, false, false) => if is_recurse { true } else {f.is_file() },
-                (false, true, false, true) => if is_recurse { true } else { f.is_file() || f.is_link() && !f.points_to_directory()
-                },
-                (false, false, true, false) => !f.is_link(),
-                _ => true,
+            let only_dirs = self.flags.contains(&OnlyDirs);
+            let only_files = self.flags.contains(&OnlyFiles);
+            let no_symlinks = self.flags.contains(&NoSymlinks);
+            let show_symlinks = self.flags.contains(&ShowSymlinks);
+
+            if only_dirs && !only_files {
+                if !(f.is_directory()
+                    || (show_symlinks && !no_symlinks && f.points_to_directory()))
+                {
+                    return false;
+                }
+            } else if only_files && !only_dirs
+                && !(is_recurse
+                    || f.is_file()
+                    || (show_symlinks
+                        && !no_symlinks
+                        && f.is_link()
+                        && !f.points_to_directory()))
+            {
+                return false;
             }
+
+            !(no_symlinks && f.is_link())
         });
     }
 
