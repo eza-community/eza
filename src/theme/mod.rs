@@ -473,6 +473,8 @@ impl FileNameColours for Theme {
     fn executable_file(&self)     -> Style { self.ui.filekinds.unwrap_or_default().executable() }
     fn mount_point(&self)         -> Style { self.ui.filekinds.unwrap_or_default().mount_point() }
 
+    fn colours_enabled(&self) -> bool { self.ui.colourful != Some(false) }
+
     fn colour_file(&self, file: &File<'_>) -> Style {
         self.exts
             .get_style(file, self)

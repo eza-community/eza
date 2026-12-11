@@ -381,6 +381,7 @@ impl<C: Colours> FileName<'_, '_, C> {
                         self.colours.broken_filename(),
                         self.colours.broken_control_char(),
                         self.options.quote_style,
+                        self.colours.colours_enabled(),
                     );
                 }
 
@@ -435,6 +436,7 @@ impl<C: Colours> FileName<'_, '_, C> {
                 self.colours.symlink_path(),
                 self.colours.control_char(),
                 self.options.quote_style,
+                self.colours.colours_enabled(),
             );
             bits.push(
                 self.colours
@@ -525,6 +527,7 @@ impl<C: Colours> FileName<'_, '_, C> {
                         file_style,
                         self.colours.control_char(),
                         self.options.quote_style,
+                        self.colours.colours_enabled(),
                     ),
                 }
             }
@@ -535,6 +538,7 @@ impl<C: Colours> FileName<'_, '_, C> {
                 file_style,
                 self.colours.control_char(),
                 self.options.quote_style,
+                self.colours.colours_enabled(),
             );
         }
 
@@ -645,6 +649,11 @@ pub trait Colours: FiletypeColours {
 
     /// The style to paint a directory that has a filesystem mounted on it.
     fn mount_point(&self) -> Style;
+
+    /// Whether colours are enabled at all. Quote marks added around a
+    /// name are dimmed only when this is true, so that `--color=never`
+    /// and `NO_COLOR` output stays free of ANSI codes.
+    fn colours_enabled(&self) -> bool;
 
     fn colour_file(&self, file: &File<'_>) -> Style;
 
