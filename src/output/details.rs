@@ -199,8 +199,7 @@ impl<'a> Render<'a> {
             // Percentage columns need the whole tree’s code total as their
             // denominator, so walk the tree (or git repo) once up front.
             if matches!(loc_content, Some(CodeContent::Percent | CodeContent::Both)) {
-                let report = crate::loc::count_roots(&self.loc_roots());
-                table.set_loc_total(Some(report.total().code));
+                table.set_loc_report(crate::loc::count_roots(&self.loc_roots()));
             }
 
             if self.opts.header {

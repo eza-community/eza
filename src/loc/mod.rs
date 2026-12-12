@@ -21,7 +21,7 @@
 //! treated as non-nesting and that only single-line string literals are
 //! tracked; both are rare enough in practice not to skew a project’s totals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
@@ -204,10 +204,15 @@ pub struct LangStat {
 #[derive(Debug, Default, Clone)]
 pub struct Report {
     languages: BTreeMap<&'static str, LangStat>,
+
+    /// Every file that was counted, so a listing can tell which of its
+    /// files are part of the total.
+    paths: HashSet<PathBuf>,
 }
 
 impl Report {
     fn add(&mut self, language: &'static Language, counts: LocCounts, path: &Path) {
+        self.paths.insert(path.to_path_buf());
         let stat = self.languages.entry(language.name).or_insert_with(|| {
             let name = path
                 .file_name()
@@ -248,6 +253,12 @@ impl Report {
     #[must_use]
     pub fn total_files(&self) -> usize {
         self.languages.values().map(|s| s.files).sum()
+    }
+
+    /// Whether the file at `path` was counted in this report.
+    #[must_use]
+    pub fn contains(&self, path: &Path) -> bool {
+        self.paths.contains(path)
     }
 
     #[must_use]

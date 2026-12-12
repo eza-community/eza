@@ -270,8 +270,7 @@ impl<'a> Render<'a> {
             } else {
                 self.files.iter().map(|f| f.path.clone()).collect()
             };
-            let report = crate::loc::count_roots(&roots);
-            table.set_loc_total(Some(report.total().code));
+            table.set_loc_report(crate::loc::count_roots(&roots));
         }
 
         // The header row will be printed separately, but it should be
