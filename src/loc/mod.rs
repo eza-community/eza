@@ -41,6 +41,9 @@ pub struct Language {
 
     /// `(open, close)` delimiter pairs for block comments.
     pub block_comments: &'static [(&'static str, &'static str)],
+
+    /// Characters that open and close a single-line string literal.
+    pub quotes: &'static [char],
 }
 
 /// The tally of lines within a single file, or an aggregate across many.
@@ -152,8 +155,8 @@ fn classify_line(line: &str, lang: &Language, block: &mut Option<&'static str>) 
         // literals so their contents can’t be mistaken for comments.
         has_code = true;
         let c = rest.chars().next().unwrap();
-        if c == '"' {
-            rest = consume_string(&rest[c.len_utf8()..], '"');
+        if lang.quotes.contains(&c) {
+            rest = consume_string(&rest[c.len_utf8()..], c);
         } else {
             rest = &rest[c.len_utf8()..];
         }
@@ -364,14 +367,19 @@ const C_LINE: &[&str] = &["//"];
 const C_BLOCK: &[(&str, &str)] = &[("/*", "*/")];
 const HASH_LINE: &[&str] = &["#"];
 const NO_BLOCK: &[(&str, &str)] = &[];
+const DOUBLE: &[char] = &['"'];
+const DOUBLE_SINGLE: &[char] = &['"', '\''];
 
 macro_rules! languages {
-    ($( $konst:ident = ($name:literal, $line:expr, $block:expr); )*) => {
+    (@quotes) => { DOUBLE };
+    (@quotes $quotes:expr) => { $quotes };
+    ($( $konst:ident = ($name:literal, $line:expr, $block:expr $(, $quotes:expr)?); )*) => {
         $(
             static $konst: Language = Language {
                 name: $name,
                 line_comments: $line,
                 block_comments: $block,
+                quotes: languages!(@quotes $($quotes)?),
             };
         )*
     };
@@ -387,16 +395,16 @@ languages! {
     SCALA      = ("Scala",        C_LINE,               C_BLOCK);
     SWIFT      = ("Swift",        C_LINE,               C_BLOCK);
     GO         = ("Go",           C_LINE,               C_BLOCK);
-    JAVASCRIPT = ("JavaScript",   C_LINE,               C_BLOCK);
-    TYPESCRIPT = ("TypeScript",   C_LINE,               C_BLOCK);
-    JSX        = ("JSX",          C_LINE,               C_BLOCK);
-    TSX        = ("TSX",          C_LINE,               C_BLOCK);
-    DART       = ("Dart",         C_LINE,               C_BLOCK);
+    JAVASCRIPT = ("JavaScript",   C_LINE,               C_BLOCK, DOUBLE_SINGLE);
+    TYPESCRIPT = ("TypeScript",   C_LINE,               C_BLOCK, DOUBLE_SINGLE);
+    JSX        = ("JSX",          C_LINE,               C_BLOCK, DOUBLE_SINGLE);
+    TSX        = ("TSX",          C_LINE,               C_BLOCK, DOUBLE_SINGLE);
+    DART       = ("Dart",         C_LINE,               C_BLOCK, DOUBLE_SINGLE);
     ZIG        = ("Zig",          C_LINE,               NO_BLOCK);
     OBJC       = ("Objective-C",  C_LINE,               C_BLOCK);
-    PHP        = ("PHP",          &["//", "#"],         C_BLOCK);
-    CSS        = ("CSS",          NO_LINE,              C_BLOCK);
-    SCSS       = ("SCSS",         C_LINE,               C_BLOCK);
+    PHP        = ("PHP",          &["//", "#"],         C_BLOCK, DOUBLE_SINGLE);
+    CSS        = ("CSS",          NO_LINE,              C_BLOCK, DOUBLE_SINGLE);
+    SCSS       = ("SCSS",         C_LINE,               C_BLOCK, DOUBLE_SINGLE);
     GLSL       = ("GLSL",         C_LINE,               C_BLOCK);
     PYTHON     = ("Python",       HASH_LINE,            &[("\"\"\"", "\"\"\""), ("'''", "'''")]);
     RUBY       = ("Ruby",         HASH_LINE,            &[("=begin", "=end")]);
@@ -407,7 +415,7 @@ languages! {
     LUA        = ("Lua",          &["--"],              &[("--[[", "]]")]);
     HASKELL    = ("Haskell",      &["--"],              &[("{-", "-}")]);
     ELM        = ("Elm",          &["--"],              &[("{-", "-}")]);
-    SQL        = ("SQL",          &["--"],              C_BLOCK);
+    SQL        = ("SQL",          &["--"],              C_BLOCK, DOUBLE_SINGLE);
     NIX        = ("Nix",          HASH_LINE,            C_BLOCK);
     TOML       = ("TOML",         HASH_LINE,            NO_BLOCK);
     YAML       = ("YAML",         HASH_LINE,            NO_BLOCK);
@@ -590,6 +598,14 @@ mod test {
         let c = count("let url = \"https://example.com\";\n", &RUST);
         assert_eq!(c.code, 1);
         assert_eq!(c.comments, 0);
+    }
+
+    #[test]
+    fn comment_token_inside_single_quoted_string_is_code() {
+        let c = count("const glob = '**/*.js';\nrun(glob);\n", &JAVASCRIPT);
+        assert_eq!(c.code, 2);
+        assert_eq!(c.comments, 0);
+        assert_eq!(count("SELECT '/*' AS x;\nSELECT 1;\n", &SQL).code, 2);
     }
 
     #[test]
