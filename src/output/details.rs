@@ -79,7 +79,7 @@ use crate::fs::feature::git::GitCache;
 use crate::fs::feature::xattr::Attribute;
 use crate::fs::fields::SecurityContextType;
 use crate::fs::filter::FileFilter;
-use crate::fs::{Dir, File};
+use crate::fs::{Dir, File, is_dataless_read_error};
 use crate::options::parser::CodeContent;
 use crate::output::cell::TextCell;
 use crate::output::color_scale::{ColorScaleInformation, ColorScaleOptions};
@@ -328,6 +328,9 @@ impl<'a> Render<'a> {
                         Ok(d) => {
                             dir = Some(d);
                         }
+                        // An online-only cloud folder that we may not download
+                        // is shown as a leaf rather than with an error row.
+                        Err(e) if is_dataless_read_error(&file.path, &e) => {}
                         Err(e) => {
                             errors.push((e, None));
                         }
