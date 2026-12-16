@@ -1029,6 +1029,20 @@ impl<'dir> File<'dir> {
         f::Flags(self.metadata().map_or(0, |md| md.file_attributes()))
     }
 
+    /// Whether this file is a macOS dataless (online-only) cloud item,
+    /// read from the flags without downloading anything.
+    #[cfg(target_os = "macos")]
+    pub fn is_dataless(&self) -> bool {
+        use std::os::macos::fs::MetadataExt;
+        self.metadata()
+            .is_ok_and(|md| md.st_flags() & SF_DATALESS != 0)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn is_dataless(&self) -> bool {
+        false
+    }
+
     #[cfg(not(any(
         target_os = "macos",
         target_os = "freebsd",
