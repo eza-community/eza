@@ -46,6 +46,28 @@ use super::mounts::all_mounts;
 static DIRECTORY_SIZE_CACHE: LazyLock<Mutex<HashMap<(u64, u64), (u64, u64)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// `SF_DATALESS` from macOS `<sys/stat.h>`: the item is a placeholder whose
+/// contents live with a cloud provider (iCloud Drive, Google Drive…).
+/// The `libc` crate does not define it.
+#[cfg(target_os = "macos")]
+const SF_DATALESS: u32 = 0x4000_0000;
+
+/// Whether `error` comes from reading a dataless directory while the process
+/// is not allowed to download it (macOS returns `EDEADLK` in that case).
+/// Such a directory is not broken, just not downloaded, so callers skip it
+/// instead of reporting “Resource deadlock avoided”.
+#[cfg(target_os = "macos")]
+pub fn is_dataless_read_error(path: &Path, error: &io::Error) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    error.raw_os_error() == Some(libc::EDEADLK)
+        && std::fs::symlink_metadata(path).is_ok_and(|md| md.st_flags() & SF_DATALESS != 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_dataless_read_error(_path: &Path, _error: &io::Error) -> bool {
+    false
+}
+
 /// A **File** is a wrapper around one of Rust’s `PathBuf` values, along with
 /// associated data about the file.
 ///
@@ -1005,6 +1027,20 @@ impl<'dir> File<'dir> {
     #[cfg(windows)]
     pub fn flags(&self) -> f::Flags {
         f::Flags(self.metadata().map_or(0, |md| md.file_attributes()))
+    }
+
+    /// Whether this file is a macOS dataless (online-only) cloud item,
+    /// read from the flags without downloading anything.
+    #[cfg(target_os = "macos")]
+    pub fn is_dataless(&self) -> bool {
+        use std::os::macos::fs::MetadataExt;
+        self.metadata()
+            .is_ok_and(|md| md.st_flags() & SF_DATALESS != 0)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn is_dataless(&self) -> bool {
+        false
     }
 
     #[cfg(not(any(
