@@ -383,6 +383,7 @@ Any mappings in the environment variables will override this default set: runnin
 
 You can also disable eza's built-in mapping entirely by including a `reset` entry at the beginning of `EZA_COLORS`.
 So setting `EZA_COLORS="reset:*.txt=31"` will highlight only text files in addition to any styles in `LS_COLORS`; setting `EZA_COLORS="reset"` disables eza's built-ins completely.
+Resetting the colors with `EZA_COLORS="reset"` also applies a `theme.yml` on top of a plain style instead of the built-in theme.
 
 
 AUTHOR

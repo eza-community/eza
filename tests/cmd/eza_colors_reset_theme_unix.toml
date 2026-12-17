@@ -1,0 +1,13 @@
+# With reset, theme.yml styles apply on top of plain styles instead of the built-in theme
+bin.name = "eza"
+args = "--color always --long --no-user --no-filesize --no-time index.svg"
+
+[fs]
+cwd = "../itest"
+
+[env]
+remove = ["LS_COLORS"]
+
+[env.add]
+EZA_COLORS = "reset"
+EZA_CONFIG_DIR = "../themes/user-write"

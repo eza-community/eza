@@ -89,30 +89,14 @@ impl Options {
             return Theme { ui, exts };
         }
 
-        match self.theme_config {
-            Some(ref theme) => {
-                if let Some(mut ui) = theme.to_theme() {
-                    let (exts, use_default_filetypes) = self.definitions.parse_color_vars(&mut ui);
-                    let exts: Box<dyn FileStyle> =
-                        match (exts.is_non_empty(), use_default_filetypes) {
-                            (false, false) => Box::new(NoFileStyle),
-                            (false, true) => Box::new(FileTypes),
-                            (true, false) => Box::new(exts),
-                            (true, true) => Box::new((exts, FileTypes)),
-                        };
-                    return Theme { ui, exts };
-                }
-                self.default_theme()
-            }
-            None => self.default_theme(),
-        }
-    }
-
-    fn default_theme(&self) -> Theme {
-        let mut ui = if self.definitions.should_reset_styles() {
+        let base = if self.definitions.should_reset_styles() {
             UiStyles::plain()
         } else {
             UiStyles::default_theme(self.colour_scale)
+        };
+        let mut ui = match &self.theme_config {
+            Some(theme) => theme.to_theme(base),
+            None => base,
         };
         let (exts, use_default_filetypes) = self.definitions.parse_color_vars(&mut ui);
         let exts: Box<dyn FileStyle> = match (exts.is_non_empty(), use_default_filetypes) {
