@@ -41,6 +41,9 @@ pub enum FileFilterFlags {
     /// Whether directories should be listed as the last items, after other
     /// types of file. Some users prefer it like this.
     ListDirsLast,
+
+    /// Whether entries starting with a dot should be listed before other entries.
+    GroupDotfiles,
 }
 
 /// The **file filter** processes a list of files before displaying them to
@@ -141,6 +144,12 @@ impl FileFilter {
 
         if self.flags.contains(&FileFilterFlags::Reverse) {
             files.reverse();
+        }
+
+        if self.flags.contains(&FileFilterFlags::GroupDotfiles) {
+            // Keep the selected sort within each group; directory grouping,
+            // if enabled, takes precedence in the stable sort below.
+            files.sort_by_key(|file| !file.as_ref().name.starts_with('.'));
         }
 
         if self.flags.contains(&FileFilterFlags::ListDirsFirst) {

@@ -32,3 +32,68 @@ fn cli_powertest_tests() {
 fn cli_nix_generated_tests() {
     trycmd::TestCases::new().case("tests/gen/*.toml");
 }
+
+fn list_dotfile_fixture(options: &[&str]) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_eza"))
+        .args([
+            "--oneline",
+            "--color=never",
+            "--icons=never",
+            "--sort=extension",
+        ])
+        .args(options)
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/itest-dotfiles"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn group_dotfiles_keeps_directory_grouping_primary() {
+    let output = list_dotfile_fixture(&["--all", "--group-directories-first", "--group-dotfiles"]);
+    assert_eq!(
+        output.lines().collect::<Vec<_>>(),
+        [
+            ".hidden-dir.zz",
+            "visible-dir.aa",
+            ".dot-a.aa",
+            ".dot-z.zz",
+            "a.aa",
+            "z.zz"
+        ]
+    );
+}
+
+#[test]
+fn group_dotfiles_keeps_reversed_sort_within_each_group() {
+    let output = list_dotfile_fixture(&[
+        "--all",
+        "--reverse",
+        "--group-directories-last",
+        "--group-dotfiles",
+    ]);
+    assert_eq!(
+        output.lines().collect::<Vec<_>>(),
+        [
+            ".dot-z.zz",
+            ".dot-a.aa",
+            "z.zz",
+            "a.aa",
+            ".hidden-dir.zz",
+            "visible-dir.aa"
+        ]
+    );
+}
+
+#[test]
+fn group_dotfiles_does_not_show_hidden_entries_by_itself() {
+    assert_eq!(
+        list_dotfile_fixture(&["--group-dotfiles"]),
+        list_dotfile_fixture(&[])
+    );
+}

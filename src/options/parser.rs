@@ -114,6 +114,7 @@ pub fn get_command() -> clap::Command {
         .next_help_heading("SORTING OPTIONS")
         .arg(arg!(--"group-directories-first" "list directories before other files").id("dirs-first"))
         .arg(arg!(--"group-directories-last" "list directories after other files").id("dirs-last"))
+        .arg(arg!(--"group-dotfiles" "list dot-prefixed entries before other entries"))
         .arg(arg!(-s --sort <FIELD>)
             .help(format!("which field to sort by {SORT_FIELDS_HELP}"))
             .value_parser(value_parser!(SortField))
