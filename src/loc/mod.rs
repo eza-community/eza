@@ -407,7 +407,7 @@ languages! {
     SCSS       = ("SCSS",         C_LINE,               C_BLOCK, DOUBLE_SINGLE);
     GLSL       = ("GLSL",         C_LINE,               C_BLOCK);
     PYTHON     = ("Python",       HASH_LINE,            &[("\"\"\"", "\"\"\""), ("'''", "'''")]);
-    RUBY       = ("Ruby",         HASH_LINE,            &[("=begin", "=end")]);
+    RUBY       = ("Ruby",         HASH_LINE,            &[("=begin", "=end")], DOUBLE_SINGLE);
     PERL       = ("Perl",         HASH_LINE,            &[("=pod", "=cut")]);
     SHELL      = ("Shell",        HASH_LINE,            NO_BLOCK);
     FISH       = ("Fish",         HASH_LINE,            NO_BLOCK);
@@ -606,6 +606,13 @@ mod test {
         assert_eq!(c.code, 2);
         assert_eq!(c.comments, 0);
         assert_eq!(count("SELECT '/*' AS x;\nSELECT 1;\n", &SQL).code, 2);
+    }
+
+    #[test]
+    fn block_opener_inside_single_quoted_ruby_string_is_code() {
+        let c = count("marker = '=begin'\nputs marker\n", &RUBY);
+        assert_eq!(c.code, 2);
+        assert_eq!(c.comments, 0);
     }
 
     #[test]
