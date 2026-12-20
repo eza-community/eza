@@ -52,6 +52,7 @@ __eza() {
         {-H,--links}"[List each file's number of hard links]" \
         {-i,--inode}"[List each file's inode number]" \
         --loc="[Add lines-of-code and language columns]:(mode):(lines percent both)" \
+        --no-language"[Hide the language column added by --loc]" \
         --code="[Summarise lines of code by language]:(mode):(lines percent both)" \
         {-m,--modified}"[Use the modified timestamp field]" \
         {-n,--numeric}"[List numeric user and group IDs.]" \

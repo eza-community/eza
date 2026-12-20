@@ -238,6 +238,9 @@ These options are available when running with `--long` (`-l`):
 
 : Valid modes are ‘`lines`’ (the count of code lines), ‘`percent`’ (each file’s share of the code in the whole tree), and ‘`both`’ (the default). In `percent` and `both` modes the denominator is the total code across the recursed tree, or the git repository if one is present.
 
+`--no-language`
+: Hide the language column added by `--loc`, leaving only the lines-of-code column(s). Requires `--loc`.
+
 `-m`, `--modified`
 : Use the modified timestamp field.
 

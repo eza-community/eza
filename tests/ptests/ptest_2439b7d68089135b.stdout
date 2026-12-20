@@ -55,6 +55,7 @@ LONG VIEW OPTIONS:
   -h, --header               add a header row to each column
   -i, --inode                list each file's inode number
       --loc[=<MODE>]         add lines-of-code and language columns [modes: lines, percent, both]
+      --no-language          hide the language column added by --loc
   -o, --octal-permissions    list each file's permission in octal format
   -H, --links                list each file's number of hard links
   -b, --binary               show file sizes with binary prefixes

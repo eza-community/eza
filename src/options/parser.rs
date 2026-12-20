@@ -131,6 +131,7 @@ pub fn get_command() -> clap::Command {
             .value_parser(value_parser!(CodeContent))
             .default_missing_value("both")
             .hide_possible_values(true))
+        .arg(arg!(--"no-language" "hide the language column added by --loc").requires("loc"))
         .arg(arg!(-o --"octal-permissions" "list each file's permission in octal format"))
         .arg(arg!(-H --links "list each file's number of hard links"))
         .arg(arg!(-b --binary "show file sizes with binary prefixes"))
