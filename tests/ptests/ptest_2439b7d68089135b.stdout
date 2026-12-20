@@ -45,6 +45,7 @@ FILTERING OPTIONS:
 SORTING OPTIONS:
       --group-directories-first  list directories before other files
       --group-directories-last   list directories after other files
+      --group-dotfiles           list dot-prefixed entries before other entries
   -s, --sort <FIELD>             which field to sort by [default: name] [possible values:
                                    name, Name, .name, .Name, ext, ext, created,
                                    date, age, accessed, changed,
