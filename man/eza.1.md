@@ -107,9 +107,8 @@ The default behavior (‘`automatic`’ or ‘`auto`’) is to colorize the outp
 
 Manually setting this option overrides `NO_COLOR` environment.
 
-`--color-scale`, `--colour-scale`
-: highlight levels of `field` distinctly.
-Use comma(,) separated list of all, age, size
+`--color-scale[=FIELDS]`, `--colour-scale[=FIELDS]`
+: Highlight the selected fields using a color scale. Pass a comma-separated list of `age` and `size`, or use `all`. If no fields are supplied, this option defaults to `all`. For example, `--color-scale=age,size` highlights both fields.
 
 `--color-scale-mode=MODE`, `--colour-scale-mode=MODE`
 : Use gradient or fixed colors in `--color-scale`.
