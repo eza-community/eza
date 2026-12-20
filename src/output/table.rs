@@ -69,6 +69,10 @@ pub struct Columns {
     /// If set, add a language column and a lines-of-code column (in the
     /// requested style) to the long view.
     pub loc: Option<CodeContent>,
+
+    /// Whether the `--loc` columns include the language column. Defaults to
+    /// true; turned off by `--no-language`.
+    pub loc_language: bool,
 }
 
 impl Columns {
@@ -100,7 +104,9 @@ impl Columns {
         }
 
         if let Some(content) = self.loc {
-            columns.push(Column::Language);
+            if self.loc_language {
+                columns.push(Column::Language);
+            }
             match content {
                 CodeContent::Lines => columns.push(Column::Loc(CodeContent::Lines)),
                 CodeContent::Percent => columns.push(Column::Loc(CodeContent::Percent)),

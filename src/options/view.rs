@@ -287,6 +287,7 @@ impl Columns {
         let user = !matches.get_flag("no-user");
 
         let loc = matches.get_one::<CodeContent>("loc").copied();
+        let loc_language = !matches.get_flag("no-language");
 
         Ok(Self {
             time_types,
@@ -304,6 +305,7 @@ impl Columns {
             filesize,
             user,
             loc,
+            loc_language,
         })
     }
 }
@@ -1125,6 +1127,26 @@ mod tests {
                 .loc,
             Some(CodeContent::Percent)
         );
+    }
+
+    #[test]
+    fn deduce_columns_loc_language_by_default() {
+        assert!(
+            Columns::deduce(&mock_cli(vec!["--loc=lines"]), &MockVars::default())
+                .unwrap()
+                .loc_language
+        );
+    }
+
+    #[test]
+    fn deduce_columns_loc_no_language() {
+        let columns = Columns::deduce(
+            &mock_cli(vec!["--loc=lines", "--no-language"]),
+            &MockVars::default(),
+        )
+        .unwrap();
+        assert_eq!(columns.loc, Some(CodeContent::Lines));
+        assert!(!columns.loc_language);
     }
 
     #[test]

@@ -1,0 +1,4 @@
+bin.name = "eza"
+args = "-lh --loc=lines --no-language --no-permissions --no-filesize --no-user --no-time tests/itest-loc"
+[env.add]
+LC_ALL = "C"
