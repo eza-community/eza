@@ -228,7 +228,15 @@ fn repo_to_statuses(repo: &git2::Repository, workdir: &Path) -> Git {
     let mut statuses = Vec::new();
 
     info!("Getting Git statuses for repo with workdir {workdir:?}");
-    match repo.statuses(None) {
+    // libgit2's defaults include ignored entries but do not recurse into
+    // ignored directories. That misses top-level ignored files when a pattern
+    // like `*` is used, so request ignored-directory recursion explicitly.
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(true)
+        .include_ignored(true)
+        .recurse_untracked_dirs(true)
+        .recurse_ignored_dirs(true);
+    match repo.statuses(Some(&mut opts)) {
         Ok(es) => {
             for e in es.iter() {
                 if let Some(p) = get_path_from_status_entry(&e) {
@@ -452,5 +460,50 @@ impl f::SubdirGitRepo {
             },
             branch: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("eza-git-test-{name}-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path.canonicalize().unwrap()
+    }
+
+    fn normalize_path(path: &std::path::Path) -> String {
+        let path = path.to_string_lossy().replace('\\', "/");
+        path.strip_prefix("//?/").unwrap_or(&path).to_string()
+    }
+
+    #[test]
+    fn lone_star_gitignore_marks_ignored_files() {
+        let dir = temp_dir("lone-star");
+        let repo = git2::Repository::init(&dir).unwrap();
+        fs::write(dir.join(".gitignore"), "*\n!.gitignore\n!foo.txt\n").unwrap();
+        fs::write(dir.join("foo.txt"), "").unwrap();
+        fs::write(dir.join("bar.log"), "").unwrap();
+
+        let statuses = repo_to_statuses(&repo, repo.workdir().unwrap());
+        let ignored = normalize_path(&dir.join("bar.log"));
+
+        assert!(
+            statuses.statuses.iter().any(|(path, status)| {
+                *status == git2::Status::IGNORED && normalize_path(path) == ignored
+            }),
+            "expected {ignored} to be marked ignored, got {:?}",
+            statuses.statuses
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
