@@ -416,6 +416,18 @@ fn current_branch(repo: &git2::Repository) -> Option<String> {
 impl f::SubdirGitRepo {
     #[must_use]
     pub fn from_path(dir: &Path, status: bool) -> Self {
+        // The .git directory is repository metadata, not a repository root.
+        if dir.file_name() == Some(OsStr::new(".git")) {
+            return Self {
+                status: if status {
+                    Some(f::SubdirGitRepoStatus::NoRepo)
+                } else {
+                    None
+                },
+                branch: None,
+            };
+        }
+
         let path = &reorient(dir);
 
         if let Ok(repo) = git2::Repository::open(path) {
