@@ -443,9 +443,10 @@ pub struct Table<'a> {
     flags_format: FlagsFormat,
     git: Option<&'a GitCache>,
 
-    /// The grand total of code lines used as the denominator for `--loc`
-    /// percentage columns. `None` until computed by the details renderer.
-    loc_total: Option<usize>,
+    /// The lines-of-code report and its total of code lines, the denominator
+    /// for `--loc` percentage columns. `None` until computed by the details
+    /// renderer.
+    loc_report: Option<(crate::loc::Report, usize)>,
 }
 
 #[derive(Clone)]
@@ -480,14 +481,15 @@ impl<'a> Table<'a> {
             #[cfg(unix)]
             group_format: options.group_format,
             flags_format: options.flags_format,
-            loc_total: None,
+            loc_report: None,
         }
     }
 
-    /// Set the grand total of code lines, the denominator for `--loc`
+    /// Set the lines-of-code report used as the denominator for `--loc`
     /// percentage columns.
-    pub fn set_loc_total(&mut self, total: Option<usize>) {
-        self.loc_total = total;
+    pub fn set_loc_report(&mut self, report: crate::loc::Report) {
+        let total = report.total().code;
+        self.loc_report = Some((report, total));
     }
 
     #[must_use]
@@ -646,9 +648,11 @@ impl<'a> Table<'a> {
             .number_byte
             .unwrap_or_default();
         match content {
-            CodeContent::Percent => match self.loc_total {
-                Some(total) if total > 0 => {
-                    let pct = (counts.code as f64) * 100.0 / (total as f64);
+            // Files left out of the total (hidden or git-ignored) have no
+            // share of it.
+            CodeContent::Percent => match &self.loc_report {
+                Some((report, total)) if *total > 0 && report.contains(&file.path) => {
+                    let pct = (counts.code as f64) * 100.0 / (*total as f64);
                     TextCell::paint(style, format!("{pct:.1}%"))
                 }
                 _ => self.loc_placeholder(),
