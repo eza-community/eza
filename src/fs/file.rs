@@ -7,7 +7,7 @@
 //! Files, and methods and fields to access their metadata.
 
 #[cfg(unix)]
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::FileType;
 use std::io;
 #[cfg(unix)]
@@ -666,34 +666,55 @@ impl<'dir> File<'dir> {
     /// listing.
     #[cfg(unix)]
     fn recursive_directory_size(&self) -> RecursiveSize {
+        self.recursive_directory_size_inner(&mut HashSet::new())
+    }
+
+    #[cfg(unix)]
+    fn recursive_directory_size_inner(
+        &self,
+        seen_hardlinks: &mut HashSet<(u64, u64)>,
+    ) -> RecursiveSize {
         if self.is_directory() {
             let key = (
                 self.metadata().map_or(0, MetadataExt::dev),
                 self.metadata().map_or(0, MetadataExt::ino),
             );
-            if let Some(size) = DIRECTORY_SIZE_CACHE.lock().unwrap().get(&key) {
+            if seen_hardlinks.is_empty()
+                && let Some(size) = DIRECTORY_SIZE_CACHE.lock().unwrap().get(&key)
+            {
                 return RecursiveSize::Some(size.0, size.1);
             }
             Dir::read_dir(self.path.clone()).map_or(RecursiveSize::Unknown, |dir| {
                 let mut size = 0;
                 let mut blocks = 0;
-                for file in dir.files(super::DotFilter::Dotfiles, None, false, false, true) {
-                    match file.recursive_directory_size() {
+                for file in dir.files(super::DotFilter::Dotfiles, None, false, false, false) {
+                    match file.recursive_directory_size_inner(seen_hardlinks) {
                         RecursiveSize::Some(bytes, blks) => {
                             size += bytes;
                             blocks += blks;
                         }
                         RecursiveSize::Unknown => {}
                         RecursiveSize::None => {
-                            size += file.metadata().map_or(0, MetadataExt::size);
-                            blocks += file.metadata().map_or(0, MetadataExt::blocks);
+                            if let Ok(metadata) = file.metadata() {
+                                if metadata.nlink() > 1
+                                    && !seen_hardlinks.insert((metadata.dev(), metadata.ino()))
+                                {
+                                    continue;
+                                }
+                                size += metadata.size();
+                                blocks += metadata.blocks();
+                            }
                         }
                     }
                 }
-                DIRECTORY_SIZE_CACHE
-                    .lock()
-                    .unwrap()
-                    .insert(key, (size, blocks));
+                // Cached sizes cannot record which hardlinked inodes they
+                // covered, so only cache directories with no hardlinks seen.
+                if seen_hardlinks.is_empty() {
+                    DIRECTORY_SIZE_CACHE
+                        .lock()
+                        .unwrap()
+                        .insert(key, (size, blocks));
+                }
                 RecursiveSize::Some(size, blocks)
             })
         } else {
@@ -1134,5 +1155,33 @@ mod filename_test {
     #[cfg(unix)]
     fn topmost() {
         assert_eq!("/", File::filename(Path::new("/")));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod total_size_test {
+    use super::File;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn total_size_counts_hardlinked_files_once() {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("eza-total-size-test-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("one")).unwrap();
+        fs::create_dir_all(dir.join("two")).unwrap();
+
+        let file = dir.join("one").join("data.bin");
+        fs::write(&file, vec![0_u8; 8192]).unwrap();
+        fs::hard_link(&file, dir.join("two").join("link.bin")).unwrap();
+
+        let root = File::from_args(dir.clone(), None, None, false, true, None);
+        assert_eq!(root.length(), 8192);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
