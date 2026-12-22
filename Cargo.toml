@@ -119,6 +119,7 @@ optional = true
 default-features = false
 
 [target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
 proc-mounts = "0.3"
 
 [target.'cfg(unix)'.dependencies]

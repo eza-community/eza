@@ -33,6 +33,8 @@ mod loc;
 mod logger;
 mod options;
 mod output;
+#[cfg(target_os = "linux")]
+mod sandbox;
 mod theme;
 
 fn main() {
@@ -53,6 +55,9 @@ fn main() {
     };
     match Options::deduce(&cli, &LiveVars) {
         Ok(options) => {
+            #[cfg(target_os = "linux")]
+            sandbox::restrict(options.shows_user_or_group());
+
             if input_paths.is_empty() {
                 match &options.stdin {
                     FilesInput::Args => {
