@@ -73,6 +73,10 @@ yanked = "warn"
 # output a note when they are encountered.
 ignore = [
   #"RUSTSEC-0000-0000",
+  # chrono is unmaintained and has no fixed release to update to.
+  "RUSTSEC-2026-0543",
+  # DiffBinaryFile::data() is unsound in git2 0.21, but eza does not use diffs.
+  "RUSTSEC-2026-0706",
 ]
 # Threshold for security vulnerabilities, any vulnerability with a CVSS score
 # lower than the range specified will be ignored. Note that ignored advisories

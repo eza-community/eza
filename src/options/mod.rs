@@ -149,6 +149,28 @@ impl Options {
         }
     }
 
+    /// Whether the View specified in this set of options includes a user or
+    /// group column, which need to look up names.
+    #[cfg(target_os = "linux")]
+    #[must_use]
+    pub fn shows_user_or_group(&self) -> bool {
+        match self.view.mode {
+            Mode::Details(details::Options {
+                table: Some(ref table),
+                ..
+            })
+            | Mode::GridDetails(grid_details::Options {
+                details:
+                    details::Options {
+                        table: Some(ref table),
+                        ..
+                    },
+                ..
+            }) => table.columns.user || table.columns.group,
+            _ => false,
+        }
+    }
+
     /// Determines the complete set of options based on the given command-line
     /// arguments, after they’ve been parsed.
     pub fn deduce<V: Vars>(matches: &ArgMatches, vars: &V) -> Result<Self, OptionsError> {
