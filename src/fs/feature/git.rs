@@ -62,8 +62,15 @@ impl FromIterator<PathBuf> for GitCache {
             // These flags are consistent with how `git` uses GIT_DIR:
             let flags = git2::RepositoryOpenFlags::NO_SEARCH | git2::RepositoryOpenFlags::NO_DOTGIT;
             match GitRepo::discover(path.into(), flags) {
-                Ok(repo) => {
+                Ok(mut repo) => {
                     debug!("Opened GIT_DIR repo");
+                    if let Some(work_tree) = env::var_os("GIT_WORK_TREE").filter(|w| !w.is_empty())
+                    {
+                        repo.extra_paths.push(PathBuf::from(work_tree));
+                        if !repo.extra_paths.contains(&repo.workdir) {
+                            repo.extra_paths.push(repo.workdir.clone());
+                        }
+                    }
                     git.repos.push(repo);
                 }
                 Err(miss) => {
@@ -190,6 +197,16 @@ impl GitRepo {
                 return Err(path);
             }
         };
+
+        // A bare repository opened via $GIT_DIR has no workdir of its own, but
+        // git still lets $GIT_WORK_TREE supply one. libgit2 ignores that
+        // variable for bare repositories, so set the workdir explicitly.
+        if flags.contains(git2::RepositoryOpenFlags::NO_DOTGIT)
+            && let Some(work_tree) = env::var_os("GIT_WORK_TREE").filter(|w| !w.is_empty())
+            && let Err(e) = repo.set_workdir(Path::new(&work_tree), false)
+        {
+            warn!("Could not use GIT_WORK_TREE {work_tree:?}: {e:?}");
+        }
 
         if let Some(workdir) = repo.workdir() {
             let workdir = workdir.to_path_buf();
