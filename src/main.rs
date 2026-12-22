@@ -178,6 +178,7 @@ fn get_files_in_dir(paths: &mut Vec<PathBuf>, path: PathBuf) {
             }
             Ok(d) => d
                 .filter_map(|entry| entry.ok().map(|e| e.path()))
+                .filter(|path| path.file_name() != Some(OsStr::new(".git")))
                 .collect::<Vec<PathBuf>>(),
         }
     } else {
@@ -206,7 +207,11 @@ fn git_repos(options: &Options, args: &[&OsStr]) -> bool {
     if option_enabled {
         let paths: Vec<PathBuf> = args.iter().map(PathBuf::from).collect::<Vec<PathBuf>>();
         let mut files: Vec<PathBuf> = Vec::new();
+        let shows_dots = options.filter.dot_filter == crate::fs::DotFilter::DotfilesAndDots;
         for path in paths {
+            if shows_dots && path.is_dir() {
+                files.push(path.clone());
+            }
             get_files_in_dir(&mut files, path);
         }
         let repos: Vec<bool> = files
