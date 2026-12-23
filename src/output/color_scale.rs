@@ -160,13 +160,9 @@ fn update_information_recursively(
             Extremes::update(size, &mut information.size);
         }
 
-        // We don't want to recurse into . and .., but still want to list them, therefore bypass
-        // the dot_filter.
-        if file.is_directory()
-            && r.is_some_and(|x| !x.is_too_deep(depth.0))
-            && file.name != "."
-            && file.name != ".."
-        {
+        // Skip synthetic . and .. entries from -aa to avoid infinite recursion,
+        // while still recursing into explicit . or .. root arguments (e.g. in tree mode).
+        if file.is_directory() && r.is_some_and(|x| !x.is_too_deep(depth.0)) && !file.is_all_all {
             match file.read_dir() {
                 Ok(dir) => {
                     let files: Vec<File<'_>> = dir
@@ -260,4 +256,140 @@ fn adjust_luminance(color: Colour, x: f32, min_l: f32) -> Colour {
         (adjusted_rgb.green * 255.0).round() as u8,
         (adjusted_rgb.blue * 255.0).round() as u8,
     )
+}
+
+#[cfg(test)]
+mod test {
+    use std::fs;
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, SystemTime};
+
+    use super::*;
+    use crate::fs::Dir;
+
+    static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "eza-color-scale-{label}-{}-{id}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_file_with_mtime(path: &Path, content: &[u8], mtime: SystemTime) {
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(content).unwrap();
+        file.set_modified(mtime).unwrap();
+    }
+
+    #[test]
+    fn tree_mode_recurses_into_dot_root_for_age_and_size() {
+        let tmp = TempDir::new("dot-root");
+        let sub = tmp.0.join("sub");
+        fs::create_dir(&sub).unwrap();
+
+        let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let old_time = base - Duration::from_secs(86_400 * 30);
+        let new_time = base + Duration::from_secs(86_400 * 30);
+
+        write_file_with_mtime(&tmp.0.join("mid.txt"), b"1234", base);
+        write_file_with_mtime(&sub.join("old.txt"), b"1", old_time);
+        write_file_with_mtime(&sub.join("new.txt"), b"1234567890", new_time);
+
+        for root_name in [".", ".."] {
+            let root = File::from_args(
+                tmp.0.clone(),
+                None,
+                Some(root_name.to_owned()),
+                false,
+                false,
+                None,
+            );
+            let info = ColorScaleInformation::from_color_scale(
+                ColorScaleOptions {
+                    mode: ColorScaleMode::Gradient,
+                    min_luminance: 50,
+                    size: true,
+                    age: true,
+                },
+                &[root],
+                DotFilter::JustFiles,
+                None,
+                false,
+                Some(RecurseOptions {
+                    tree: true,
+                    max_depth: Some(2),
+                }),
+            )
+            .unwrap();
+
+            let modified = info.modified.expect("modified extremes should be computed");
+            assert!(
+                modified.min < modified.max,
+                "expected non-degenerate age extremes for root {root_name:?}, got {modified:?}"
+            );
+
+            let size = info.size.expect("size extremes should be computed");
+            assert!(
+                (size.min - 1.0).abs() < f32::EPSILON && (size.max - 10.0).abs() < f32::EPSILON,
+                "expected size range [1.0, 10.0] for root {root_name:?}, got {size:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn aa_dot_entries_do_not_recurse_infinitely() {
+        let tmp = TempDir::new("aa-dots");
+        let sub = tmp.0.join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("file.txt"), b"hello").unwrap();
+
+        let dir = Dir::read_dir(tmp.0.clone()).unwrap();
+        let files: Vec<File<'_>> = dir
+            .files(DotFilter::DotfilesAndDots, None, false, false, false)
+            .collect();
+
+        assert!(files.iter().any(|f| f.name == "." && f.is_all_all));
+        assert!(files.iter().any(|f| f.name == ".." && f.is_all_all));
+
+        let info = ColorScaleInformation::from_color_scale(
+            ColorScaleOptions {
+                mode: ColorScaleMode::Gradient,
+                min_luminance: 50,
+                size: true,
+                age: true,
+            },
+            &files,
+            DotFilter::DotfilesAndDots,
+            None,
+            false,
+            Some(RecurseOptions {
+                tree: false,
+                max_depth: None,
+            }),
+        )
+        .unwrap();
+
+        let size = info.size.expect("size extremes should include child file");
+        assert!(
+            (size.min - 5.0).abs() < f32::EPSILON && (size.max - 5.0).abs() < f32::EPSILON,
+            "expected size range [5.0, 5.0], got {size:?}"
+        );
+    }
 }
