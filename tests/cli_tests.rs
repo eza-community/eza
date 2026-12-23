@@ -44,8 +44,9 @@ fn timezone_uses_offset_at_timestamp() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 
-    // 2014-01-15 11:00 UTC is 12:00 in Europe/Berlin (winter, UTC+1).
-    // 2014-07-15 10:00 UTC is 12:00 in Europe/Berlin (summer, UTC+2).
+    // 2014-01-15 11:00 UTC is 12:00 in CET (winter, UTC+1).
+    // 2014-07-15 10:00 UTC is 12:00 in CEST (summer, UTC+2).
+    // Use a POSIX TZ rule so the test does not need system tzdata (Nix sandbox).
     let cases = [
         ("winter", 1_389_783_600_u64, "2014-01-15 12:00"),
         ("summer", 1_405_418_400_u64, "2014-07-15 12:00"),
@@ -70,7 +71,7 @@ fn timezone_uses_offset_at_timestamp() {
             "winter",
             "summer",
         ])
-        .env("TZ", "Europe/Berlin")
+        .env("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
         .env_remove("EZA_TIME_STYLE")
         .env_remove("EXA_TIME_STYLE")
         .env_remove("EZA_COLORS")
