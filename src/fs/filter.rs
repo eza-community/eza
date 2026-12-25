@@ -41,6 +41,9 @@ pub enum FileFilterFlags {
     /// Whether directories should be listed as the last items, after other
     /// types of file. Some users prefer it like this.
     ListDirsLast,
+
+    /// Whether entries starting with a dot should be listed before other entries.
+    GroupDotfiles,
 }
 
 /// The **file filter** processes a list of files before displaying them to
@@ -137,27 +140,43 @@ impl FileFilter {
     where
         F: AsRef<File<'a>>,
     {
-        files.sort_by(|a, b| self.sort_field.compare_files(a.as_ref(), b.as_ref()));
+        use FileFilterFlags::{GroupDotfiles, ListDirsFirst, ListDirsLast, Reverse};
 
-        if self.flags.contains(&FileFilterFlags::Reverse) {
+        let reverse = self.flags.contains(&Reverse);
+        let group_dotfiles = self.flags.contains(&GroupDotfiles);
+        let dirs_first = self.flags.contains(&ListDirsFirst);
+        let dirs_last = self.flags.contains(&ListDirsLast);
+
+        // A stable sort in reverse order would otherwise preserve the input
+        // order of equal keys, unlike the previous sort-then-reverse behavior.
+        if reverse {
             files.reverse();
         }
 
-        if self.flags.contains(&FileFilterFlags::ListDirsFirst) {
-            // This relies on the fact that `sort_by` is *stable*: it will keep
-            // adjacent elements next to each other.
-            files.sort_by(|a, b| {
-                b.as_ref()
-                    .points_to_directory()
-                    .cmp(&a.as_ref().points_to_directory())
-            });
-        } else if self.flags.contains(&FileFilterFlags::ListDirsLast) {
-            files.sort_by(|a, b| {
-                a.as_ref()
-                    .points_to_directory()
-                    .cmp(&b.as_ref().points_to_directory())
-            });
-        }
+        files.sort_by(|a, b| {
+            let (a, b) = (a.as_ref(), b.as_ref());
+
+            let directory_order = if dirs_first {
+                b.points_to_directory().cmp(&a.points_to_directory())
+            } else if dirs_last {
+                a.points_to_directory().cmp(&b.points_to_directory())
+            } else {
+                Ordering::Equal
+            };
+
+            directory_order
+                .then_with(|| {
+                    if group_dotfiles {
+                        b.name.starts_with('.').cmp(&a.name.starts_with('.'))
+                    } else {
+                        Ordering::Equal
+                    }
+                })
+                .then_with(|| {
+                    let order = self.sort_field.compare_files(a, b);
+                    if reverse { order.reverse() } else { order }
+                })
+        });
     }
 }
 

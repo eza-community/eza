@@ -128,6 +128,7 @@ eza’s options are almost, but not quite, entirely unlike `ls`’s. Quick overv
 - **-s**, **--sort=(field)**: which field to sort by
 - **--group-directories-first**: list directories before other files
 - **--group-directories-last**: list directories after other files
+- **--group-dotfiles**: list dot-prefixed entries first within each directory group; use **--all** to show them
 - **-D**, **--only-dirs**: list only directories
 - **-f**, **--only-files**: list only files
 - **--no-symlinks**: don't show symbolic links

@@ -190,6 +190,9 @@ Sort fields starting with a capital letter will sort uppercase before lowercase:
 `--group-directories-last`
 : List directories after other files.
 
+`--group-dotfiles`
+: List entries whose names start with a dot before the other entries. The selected sort order (including `--reverse`) is kept within each group. With either directory-grouping option, the directory group takes precedence. Use `--all` or `--almost-all` to include hidden entries when listing a directory.
+
 `-D`, `--only-dirs`
 : List only directories, not files.
 
