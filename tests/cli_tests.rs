@@ -97,3 +97,33 @@ fn group_dotfiles_does_not_show_hidden_entries_by_itself() {
         list_dotfile_fixture(&[])
     );
 }
+
+#[test]
+fn group_dotfiles_reverses_equal_sort_keys_within_each_group() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_eza"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/itest-dotfiles"))
+        .args([
+            "--oneline",
+            "--color=never",
+            "--icons=never",
+            "--sort=size",
+            "--reverse",
+            "--group-dotfiles",
+            ".dot-z.zz",
+            "z.zz",
+            ".dot-a.aa",
+            "a.aa",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [".dot-a.aa", ".dot-z.zz", "a.aa", "z.zz"]
+    );
+}
