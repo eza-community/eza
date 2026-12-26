@@ -1,3 +1,7 @@
+def "nu-complete eza group-directories" [] {
+    [first last none]
+}
+
 export extern "eza" [
     --version(-v)              # Show version of eza
     --help                     # Show list of command-line options
@@ -21,6 +25,7 @@ export extern "eza" [
     --hyperlink                # When to display entries as hyperlinks
     --absolute                 # Display entries with their absolute path
     --follow-symlinks          # Drill down into symbolic links that point to directories
+    --group-directories: string@"nu-complete eza group-directories"  # Set directory grouping
     --group-directories-first  # Sort directories before other files
     --group-directories-last   # Sort directories after other files
     --git-ignore               # Ignore files mentioned in '.gitignore'

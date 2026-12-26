@@ -184,6 +184,10 @@ Sort fields starting with a capital letter will sort uppercase before lowercase:
 `--git-ignore` [if eza was built with git support]
 : Do not list files that are ignored by Git.
 
+`--group-directories=MODE`
+: List directories `first` or `last`, or use `none` (the default) to sort them with other files.
+  Use `--group-directories=none` to cancel directory grouping set by a shell alias without changing the sort field.
+
 `--group-directories-first`
 : List directories before other files.
 

@@ -126,6 +126,7 @@ eza’s options are almost, but not quite, entirely unlike `ls`’s. Quick overv
 - **-L**, **--level=(depth)**: limit the depth of recursion
 - **-r**, **--reverse**: reverse the sort order
 - **-s**, **--sort=(field)**: which field to sort by
+- **--group-directories=MODE**: list directories `first`, `last`, or in normal sort order (`none`, the default)
 - **--group-directories-first**: list directories before other files
 - **--group-directories-last**: list directories after other files
 - **-D**, **--only-dirs**: list only directories

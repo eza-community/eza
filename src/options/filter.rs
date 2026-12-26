@@ -14,6 +14,7 @@ use crate::fs::filter::{
 };
 
 use crate::options::OptionsError;
+use crate::options::parser::DirectoryGrouping;
 
 impl FileFilter {
     /// Determines which of all the file filter options to use.
@@ -33,6 +34,12 @@ impl FileFilter {
             if matches.get_flag(flag) {
                 filter_flags.push(filter_flag.clone());
             }
+        }
+
+        match matches.get_one::<DirectoryGrouping>("group-directories") {
+            Some(DirectoryGrouping::First) => filter_flags.push(FFF::ListDirsFirst),
+            Some(DirectoryGrouping::Last) => filter_flags.push(FFF::ListDirsLast),
+            Some(DirectoryGrouping::None) | None => {}
         }
 
         Ok(Self {
@@ -159,6 +166,46 @@ mod tests {
 
     use super::*;
     use crate::options::parser::test::{mock_cli, mock_cli_try};
+
+    #[test]
+    fn directory_grouping_overrides_an_alias() {
+        let args = [
+            "--group-directories-first",
+            "--group-directories=none",
+            "--reverse",
+        ];
+        let matches = mock_cli_try(args).unwrap();
+        let filter = FileFilter::deduce(&matches, false).unwrap();
+        assert_eq!(filter.flags, [FileFilterFlags::Reverse]);
+    }
+
+    #[test]
+    fn directory_grouping_modes() {
+        use FileFilterFlags::{ListDirsFirst, ListDirsLast};
+
+        for (args, expected) in [
+            (vec![], vec![]),
+            (vec!["--group-directories=first"], vec![ListDirsFirst]),
+            (vec!["--group-directories", "last"], vec![ListDirsLast]),
+            (
+                vec!["--group-directories=first", "--group-directories=none"],
+                vec![],
+            ),
+            (
+                vec!["--group-directories-last", "--group-directories=first"],
+                vec![ListDirsFirst],
+            ),
+            (
+                vec!["--group-directories=first", "--group-directories-last"],
+                vec![ListDirsLast],
+            ),
+        ] {
+            let matches = mock_cli_try(&args).unwrap();
+            let filter = FileFilter::deduce(&matches, false).unwrap();
+            assert_eq!(filter.flags, expected, "{args:?}");
+        }
+        assert!(mock_cli_try(["--group-directories=middle"]).is_err());
+    }
 
     #[test]
     fn deduce_git_ignore_off() {
