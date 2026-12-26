@@ -53,6 +53,7 @@ complete -c eza -l absolute -d "Display entries with their absolute path" -x -a 
 complete -c eza -l smart-group -d "Only show group if it has a different name from owner"
 
 # Filtering and sorting options
+complete -c eza -l group-directories -d "Set directory grouping" -x -a "first last none"
 complete -c eza -l group-directories-first -d "Sort directories before other files"
 complete -c eza -l group-directories-last -d "Sort directories after other files"
 complete -c eza -l git-ignore -d "Ignore files mentioned in '.gitignore'"

@@ -112,6 +112,9 @@ pub fn get_command() -> clap::Command {
         .arg(arg!(--"git-ignore" "ignore files mentioned in '.gitignore'"))
 
         .next_help_heading("SORTING OPTIONS")
+        .arg(arg!(--"group-directories" <MODE> "list directories first, last or in normal sort order")
+            .value_parser(value_parser!(DirectoryGrouping))
+            .overrides_with_all(["dirs-first", "dirs-last"]))
         .arg(arg!(--"group-directories-first" "list directories before other files").id("dirs-first"))
         .arg(arg!(--"group-directories-last" "list directories after other files").id("dirs-last"))
         .arg(arg!(-s --sort <FIELD>)
@@ -211,6 +214,13 @@ pub enum ColorScaleArgs {
 pub enum ColorScaleModeArgs {
     Fixed,
     Gradient,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub enum DirectoryGrouping {
+    First,
+    Last,
+    None,
 }
 
 /// What the `--loc` columns and `--code` summary should display: raw line

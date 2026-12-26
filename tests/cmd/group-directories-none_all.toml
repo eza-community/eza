@@ -1,0 +1,2 @@
+bin.name = "eza"
+args = "-1d --group-directories-first --group-directories=none README.md src TESTING.md"
