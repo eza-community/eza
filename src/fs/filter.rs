@@ -403,7 +403,7 @@ pub enum GitIgnore {
 /// Homebrew’s `/opt/homebrew` prefix.
 ///
 /// The paths are made absolute when they’re parsed. Each one is kept in two
-/// forms: its lexical path with any `.` or `..` components folded away but
+/// forms: its anchored path with any `.` or `..` components folded away but
 /// symlinked names left intact, so the name of a symlinked exclusion still
 /// matches its entry in a relative directory listing, and the fully
 /// resolved path, so listings reached through symlinks still match. The
@@ -474,21 +474,31 @@ pub fn absolutise(path: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Make a path absolute and fold away any `.` or `..` components purely
-/// lexically, so `strip_prefix` against a canonicalised listing directory
-/// can succeed, while symlinked names stay intact so a path still matches
-/// the entry it was named by. Where the `..` would have crossed a symlink
-/// and led somewhere the fold doesn’t predict, the fully resolved form kept
-/// alongside the anchored one covers the match instead.
+/// Make a path absolute and fold away any `.` or `..` components, so
+/// `strip_prefix` against a canonicalised listing directory can succeed,
+/// while symlinked names stay intact so a path still matches the entry it
+/// was named by. Folding a `..` by popping the previous name is only sound
+/// when that walk didn’t pass through a symlink: the OS resolves `..`
+/// against the directory *reached*, which is the link’s target’s parent, not
+/// the parent of the directory naming the link. Where the filesystem is
+/// around to say so, it is asked for the real parent; the lexical pop is the
+/// fallback for paths that don’t exist yet and can’t be asked.
 fn anchor_path(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
 
-    // all of the below can be replaced by Path::normalize_lexically when that stabilizes
     let mut anchored = PathBuf::new();
     for component in absolute.components() {
         match component {
             Component::ParentDir => {
-                anchored.pop();
+                match std::fs::canonicalize(&anchored)
+                    .ok()
+                    .and_then(|reached| reached.parent().map(Path::to_path_buf))
+                {
+                    Some(real_parent) => anchored = real_parent,
+                    None => {
+                        anchored.pop();
+                    }
+                }
             }
             Component::CurDir => {}
             other => anchored.push(other),
@@ -642,6 +652,44 @@ mod test_no_git_ignore {
         assert!(ex.covers_child(&base, OsStr::new("link")));
         assert!(ex.covers_dir(&base.join("target/sub")));
         assert!(!ex.covers_dir(&base.join("other")));
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A `..` crossing a symlink reaches the target’s parent, not the
+    /// directory naming the link, so the fold must ask the filesystem where
+    /// it lands: `link/..` is `target`’s parent even though lexically it
+    /// looks like the parent of `link` itself. A same-named directory in
+    /// that lexically-predicted place must not be exempted instead.
+    #[cfg(unix)]
+    #[test]
+    fn new_folds_parent_across_symlink_to_the_real_parent() {
+        let base = scratch_base("parent_through_link");
+
+        std::fs::create_dir_all(base.join("releases/v2/bin")).unwrap();
+        std::fs::create_dir_all(base.join("releases/v2/cache")).unwrap();
+        std::fs::create_dir_all(base.join("cache")).unwrap();
+        std::os::unix::fs::symlink(base.join("releases/v2/bin"), base.join("current")).unwrap();
+
+        let ex = NoGitIgnore::new([base.join("current/../cache")]);
+
+        // The OS resolves `current/..` to `releases/v2`, so that is the
+        // directory the exemption must cover, for listings reached either
+        // way…
+        assert!(
+            ex.covers_dir(&base.join("releases/v2/cache")),
+            "exemption {:?} misses the directory `..` actually reaches",
+            ex.paths
+        );
+        assert!(ex.covers_child(&base.join("releases/v2"), OsStr::new("cache")));
+        // …and not the same-named directory under the lexically-folded
+        // place, which is a different directory entirely.
+        assert!(
+            !ex.covers_dir(&base.join("cache")),
+            "exemption {:?} folded onto the top-level cache",
+            ex.paths
+        );
+        assert!(!ex.covers_child(&base, OsStr::new("cache")));
 
         std::fs::remove_dir_all(&base).unwrap();
     }
