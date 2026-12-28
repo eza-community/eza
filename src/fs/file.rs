@@ -286,6 +286,12 @@ impl<'dir> File<'dir> {
             .as_ref()
     }
 
+    /// Whether the file has a Linux capability (`security.capability`) xattr.
+    #[cfg(target_os = "linux")]
+    pub fn has_capability(&self) -> bool {
+        crate::fs::feature::xattr::has_capability(&self.path)
+    }
+
     /// Get the extended attributes of a file path on demand.
     pub fn extended_attributes(&self) -> &Vec<Attribute> {
         self.extended_attributes

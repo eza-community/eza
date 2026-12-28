@@ -26,6 +26,11 @@ pub struct Attribute {
     pub value: Option<Vec<u8>>,
 }
 
+#[cfg(target_os = "linux")]
+pub fn has_capability(path: &Path) -> bool {
+    extended_attrs::has_attribute(path, "security.capability")
+}
+
 pub trait FileAttributes {
     fn attributes(&self) -> io::Result<Vec<Attribute>>;
     fn symlink_attributes(&self) -> io::Result<Vec<Attribute>>;
@@ -431,6 +436,18 @@ mod extended_attrs {
         })
     }
 
+    // Check whether `name` is set on `path` without reading its value.
+    #[cfg(target_os = "linux")]
+    pub fn has_attribute(path: &Path, name: &str) -> bool {
+        let (Ok(path), Ok(name)) = (
+            CString::new(path.as_os_str().as_bytes()),
+            CString::new(name),
+        ) else {
+            return false;
+        };
+        os::get_xattr(false, path.as_ptr(), name.as_ptr(), null_mut(), 0) >= 0
+    }
+
     // Get a vector of all attribute names and values on `path`
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn attributes(path: &Path, follow_symlinks: bool) -> io::Result<Vec<Attribute>> {
@@ -708,4 +725,30 @@ fn plist_value_display(value: &[u8]) -> Option<String> {
         .and_then(|()| str::from_utf8(&buffer).ok())
         .map(|s| format!("<plist version=\"1.0\">{}</plist>", s.replace('\n', "")))
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::extended_attrs::has_attribute;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn has_attribute_checks_existence() {
+        let path = std::env::temp_dir().join(format!("eza-xattr-test-{}", std::process::id()));
+        std::fs::write(&path, b"test").unwrap();
+
+        assert!(!has_attribute(&path, "user.eza_test"));
+
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let c_name = CString::new("user.eza_test").unwrap();
+        // SAFETY: pointers are valid for the duration of the call.
+        let result =
+            unsafe { libc::setxattr(c_path.as_ptr(), c_name.as_ptr(), b"1".as_ptr().cast(), 1, 0) };
+        if result == 0 {
+            assert!(has_attribute(&path, "user.eza_test"));
+        }
+
+        std::fs::remove_file(&path).unwrap();
+    }
 }

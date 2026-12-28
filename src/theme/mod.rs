@@ -358,6 +358,7 @@ impl render::FiletypeColours for Theme {
     fn char_device(&self)  -> Style { self.ui.filekinds.unwrap_or_default().char_device() }
     fn socket(&self)       -> Style { self.ui.filekinds.unwrap_or_default().socket() }
     fn special(&self)      -> Style { self.ui.filekinds.unwrap_or_default().special() }
+    fn capability(&self)   -> Option<Style> { self.ui.filekinds.and_then(|f| f.capability) }
 }
 
 #[rustfmt::skip]
@@ -636,6 +637,7 @@ mod customs_test {
     test!(ls_cd:   ls "cd=35", exa ""  =>  colours c -> { c.filekinds().char_device  = Some(Purple.normal()); });
     test!(ls_ln:   ls "ln=34", exa ""  =>  colours c -> { c.filekinds().symlink      = Some(Blue.normal());   });
     test!(ls_or:   ls "or=33", exa ""  =>  colours c -> { c.broken_symlink         = Some(Yellow.normal()); });
+    test!(ls_ca:   ls "ca=38;5;88", exa ""  =>  colours c -> { c.filekinds().capability = Some(Fixed(88).normal()); });
 
     // EZA_COLORS can affect all those colours too:
     test!(exa_di:  ls "", exa "di=32"  =>  colours c -> { c.filekinds().directory    = Some(Green.normal());  });

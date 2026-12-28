@@ -576,6 +576,14 @@ impl<C: Colours> FileName<'_, '_, C> {
             return self.colours.broken_symlink();
         }
 
+        #[cfg(target_os = "linux")]
+        if let Some(style) = self.colours.capability()
+            && self.file.is_file()
+            && self.file.has_capability()
+        {
+            return style;
+        }
+
         #[rustfmt::skip]
         return match self.file {
             f if f.is_mount_point()      => self.colours.mount_point(),
