@@ -7,13 +7,15 @@
 use nu_ansi_term::Style;
 use phf::{Map, phf_map};
 
-use crate::fs::File;
+use crate::fs::{AliasKind, File};
 
 #[non_exhaustive]
 struct Icons;
 
 #[rustfmt::skip]
 impl Icons {
+    const ALIAS_FILE: char      = '\u{eaee}';  //
+    const ALIAS_FOLDER: char    = '\u{eaed}';  //
     const AUDIO: char           = '\u{f001}';  // 
     const BINARY: char          = '\u{eae8}';  // 
     const BOOK: char            = '\u{e28b}';  // 
@@ -1139,7 +1141,13 @@ pub fn icon_for_name_ext(name: &str, ext: Option<&str>) -> char {
 /// Lookup the icon for a file based on the file's name, if the entry is a
 /// directory, or by the lowercase file extension.
 pub fn icon_for_file(file: &File<'_>) -> char {
-    if file.points_to_directory() {
+    // macOS Finder aliases: regular files that stand for another item.
+    if let Some(kind) = file.alias_kind() {
+        match kind {
+            AliasKind::File => Icons::ALIAS_FILE,     //
+            AliasKind::Folder => Icons::ALIAS_FOLDER, //
+        }
+    } else if file.points_to_directory() {
         *DIRECTORY_ICONS.get(file.name.as_str()).unwrap_or_else(|| {
             if file.is_empty_dir() {
                 &Icons::FOLDER_OPEN // 
