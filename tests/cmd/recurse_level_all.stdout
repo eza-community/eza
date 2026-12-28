@@ -1,0 +1,9 @@
+dev
+log
+
+tests/itest/vagrant/dev:
+main.bf
+
+tests/itest/vagrant/log:
+file.png
+run
