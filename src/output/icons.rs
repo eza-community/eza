@@ -22,6 +22,7 @@ impl Icons {
     const CAD: char             = '\u{f0eeb}'; // 󰻫
     const CLOCK: char           = '\u{f43a}';  // 
     const COMPRESSED: char      = '\u{f410}';  // 
+    const CLOUD: char           = '\u{f0c2}';  //
     const CONFIG: char          = '\u{f107b}'; // 󱁻
     const CSS3: char            = '\u{e749}';  // 
     const DATABASE: char        = '\u{f1c0}';  // 
@@ -1139,7 +1140,10 @@ pub fn icon_for_name_ext(name: &str, ext: Option<&str>) -> char {
 /// Lookup the icon for a file based on the file's name, if the entry is a
 /// directory, or by the lowercase file extension.
 pub fn icon_for_file(file: &File<'_>) -> char {
-    if file.points_to_directory() {
+    // Online-only cloud items (macOS SF_DATALESS), like Finder’s cloud badge.
+    if file.is_dataless() {
+        Icons::CLOUD //
+    } else if file.points_to_directory() {
         *DIRECTORY_ICONS.get(file.name.as_str()).unwrap_or_else(|| {
             if file.is_empty_dir() {
                 &Icons::FOLDER_OPEN // 

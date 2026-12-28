@@ -336,6 +336,12 @@ impl Exa<'_> {
                         continue;
                     }
 
+                    // An online-only cloud folder that we may not download:
+                    // nothing to list, and nothing is wrong with it.
+                    if fs::is_dataless_read_error(&dir.path, &e) {
+                        continue;
+                    }
+
                     eprintln!("{}: {}", dir.path.display(), e);
                     continue;
                 }

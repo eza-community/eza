@@ -46,6 +46,46 @@ use super::mounts::all_mounts;
 static DIRECTORY_SIZE_CACHE: LazyLock<Mutex<HashMap<(u64, u64), (u64, u64)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// `SF_DATALESS` from macOS `<sys/stat.h>`: the item is a placeholder whose
+/// contents live with a cloud provider (iCloud Drive, Google Drive…).
+/// The `libc` crate does not define it.
+#[cfg(target_os = "macos")]
+const SF_DATALESS: u32 = 0x4000_0000;
+
+/// Whether `error` comes from reading a dataless directory while the process
+/// is not allowed to download it (macOS returns `EDEADLK` in that case).
+/// Such a directory is not broken, just not downloaded, so callers skip it
+/// instead of reporting “Resource deadlock avoided”.
+///
+/// `read_dir` follows symlinks, so the flags checked are those of the
+/// directory it read: for a symlink, its target.
+#[cfg(target_os = "macos")]
+pub fn is_dataless_read_error(path: &Path, error: &io::Error) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    dataless_read_failed(error.raw_os_error(), || {
+        std::fs::metadata(path).ok().map(|md| md.st_flags())
+    })
+}
+
+/// The decision behind [`is_dataless_read_error`], without the filesystem:
+/// the read failed with `EDEADLK` on an item whose flags include
+/// `SF_DATALESS`. `st_flags` is only called for `EDEADLK`, and returns `None`
+/// when the item could not be stat’ed.
+#[cfg(target_os = "macos")]
+fn dataless_read_failed(raw_os_error: Option<i32>, st_flags: impl FnOnce() -> Option<u32>) -> bool {
+    raw_os_error == Some(libc::EDEADLK) && st_flags().is_some_and(has_dataless_flag)
+}
+
+#[cfg(target_os = "macos")]
+fn has_dataless_flag(st_flags: u32) -> bool {
+    st_flags & SF_DATALESS != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_dataless_read_error(_path: &Path, _error: &io::Error) -> bool {
+    false
+}
+
 /// A **File** is a wrapper around one of Rust’s `PathBuf` values, along with
 /// associated data about the file.
 ///
@@ -1007,6 +1047,20 @@ impl<'dir> File<'dir> {
         f::Flags(self.metadata().map_or(0, |md| md.file_attributes()))
     }
 
+    /// Whether this file is a macOS dataless (online-only) cloud item,
+    /// read from the flags without downloading anything.
+    #[cfg(target_os = "macos")]
+    pub fn is_dataless(&self) -> bool {
+        use std::os::macos::fs::MetadataExt;
+        self.metadata()
+            .is_ok_and(|md| has_dataless_flag(md.st_flags()))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn is_dataless(&self) -> bool {
+        false
+    }
+
     #[cfg(not(any(
         target_os = "macos",
         target_os = "freebsd",
@@ -1134,5 +1188,68 @@ mod filename_test {
     #[cfg(unix)]
     fn topmost() {
         assert_eq!("/", File::filename(Path::new("/")));
+    }
+}
+
+#[cfg(test)]
+mod dataless_test {
+    use super::is_dataless_read_error;
+    use std::io;
+    use std::path::Path;
+
+    #[cfg(target_os = "macos")]
+    use super::{SF_DATALESS, dataless_read_failed};
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn deadlock_on_dataless_item() {
+        assert!(dataless_read_failed(Some(libc::EDEADLK), || Some(
+            SF_DATALESS
+        )));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn deadlock_on_dataless_item_with_other_flags() {
+        let compressed = libc::UF_COMPRESSED;
+        assert!(dataless_read_failed(Some(libc::EDEADLK), || Some(
+            SF_DATALESS | compressed
+        )));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn deadlock_on_local_item() {
+        assert!(!dataless_read_failed(Some(libc::EDEADLK), || Some(0)));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn other_error_on_dataless_item() {
+        assert!(!dataless_read_failed(Some(libc::EACCES), || Some(
+            SF_DATALESS
+        )));
+        assert!(!dataless_read_failed(None, || Some(SF_DATALESS)));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn deadlock_on_item_that_cannot_be_stated() {
+        assert!(!dataless_read_failed(Some(libc::EDEADLK), || None));
+    }
+
+    /// A deadlock error on a real, local directory is still reported.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn deadlock_on_local_directory() {
+        let error = io::Error::from_raw_os_error(libc::EDEADLK);
+        assert!(!is_dataless_read_error(Path::new("."), &error));
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn never_dataless_off_macos() {
+        let error = io::Error::other("any error");
+        assert!(!is_dataless_read_error(Path::new("."), &error));
     }
 }
