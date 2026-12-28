@@ -45,14 +45,36 @@ pub fn escape(
     }
 }
 
-const HYPERLINK_ESCAPE_CHARS: &AsciiSet = &CONTROLS.add(b' ');
+const HYPERLINK_ESCAPE_CHARS: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'[')
+    .add(b']')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}');
+
+// Backslashes are path separators on Windows, but ordinary filename
+// characters on Unix and invalid in RFC 3986 paths.
+#[cfg(not(target_os = "windows"))]
+const HYPERLINK_ESCAPE_CHARS_UNIX: &AsciiSet = &HYPERLINK_ESCAPE_CHARS.add(b'\\');
 const HYPERLINK_OPENING_START: &str = "\x1B]8;;";
 const HYPERLINK_OPENING_END: &str = "\x1B\x5C";
 // Combination of both above tags
 pub const HYPERLINK_CLOSING: &str = "\x1B]8;;\x1B\x5C";
 
 pub fn get_hyperlink_start_tag(abs_path: &str) -> String {
+    #[cfg(target_os = "windows")]
     let abs_path = utf8_percent_encode(abs_path, HYPERLINK_ESCAPE_CHARS).to_string();
+    #[cfg(not(target_os = "windows"))]
+    let abs_path = utf8_percent_encode(abs_path, HYPERLINK_ESCAPE_CHARS_UNIX).to_string();
 
     // On Windows, `std::fs::canonicalize` adds the Win32 File prefix, which we need to remove
     #[cfg(target_os = "windows")]
@@ -71,6 +93,16 @@ mod test {
             get_hyperlink_start_tag("/folder name/file name").to_string(),
             format!(
                 "{HYPERLINK_OPENING_START}file:///folder%20name/file%20name{HYPERLINK_OPENING_END}"
+            ),
+        );
+    }
+
+    #[test]
+    fn hyperlink_start_tag_escapes_rfc3986_delimiters() {
+        assert_eq!(
+            get_hyperlink_start_tag("/tmp/[日本]/h#1?%.txt").to_string(),
+            format!(
+                "{HYPERLINK_OPENING_START}file:///tmp/%5B%E6%97%A5%E6%9C%AC%5D/h%231%3F%25.txt{HYPERLINK_OPENING_END}"
             ),
         );
     }
