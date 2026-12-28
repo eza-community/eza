@@ -46,6 +46,65 @@ use super::mounts::all_mounts;
 static DIRECTORY_SIZE_CACHE: LazyLock<Mutex<HashMap<(u64, u64), (u64, u64)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Name of the extended attribute that holds the classic Finder info: a
+/// 32-byte record whose bytes 8–9 are the big-endian Finder flags.
+#[cfg(target_os = "macos")]
+const FINDER_INFO_XATTR: &str = "com.apple.FinderInfo";
+
+/// `kIsAlias` from the Finder flags (`<CarbonCore/Finder.h>`): the file is a
+/// Finder alias. Finder sets it on every alias it makes, together with the
+/// file type `alis` (alias to a file) or `fdrp` (alias to a folder).
+#[cfg(target_os = "macos")]
+const K_IS_ALIAS: u16 = 0x8000;
+
+/// What a Finder alias points to, read from its Finder info.
+#[derive(PartialEq, Eq, Debug, Copy, Clone)]
+pub enum AliasKind {
+    /// An alias to a file.
+    File,
+    /// An alias to a folder (file type `fdrp`).
+    Folder,
+}
+
+/// Reads a `com.apple.FinderInfo` value: `None` unless the `kIsAlias` flag
+/// is set.
+#[cfg(target_os = "macos")]
+fn alias_kind_from_finder_info(info: &[u8]) -> Option<AliasKind> {
+    let flags = u16::from_be_bytes([*info.get(8)?, *info.get(9)?]);
+    if flags & K_IS_ALIAS == 0 {
+        None
+    } else if info.get(0..4) == Some(b"fdrp") {
+        Some(AliasKind::Folder)
+    } else {
+        Some(AliasKind::File)
+    }
+}
+
+/// Reads the Finder info of `path` with a single `getxattr` call, without
+/// following symlinks. `None` when the attribute is missing or unreadable.
+#[cfg(target_os = "macos")]
+fn read_finder_info(path: &Path) -> Option<[u8; 32]> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let name = CString::new(FINDER_INFO_XATTR).ok()?;
+    let mut info = [0_u8; 32];
+    // SAFETY: both strings are NUL-terminated and `info` is writable for
+    // `info.len()` bytes.
+    let len = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            info.as_mut_ptr().cast(),
+            info.len(),
+            0,
+            libc::XATTR_NOFOLLOW,
+        )
+    };
+    (len == 32).then_some(info)
+}
+
 /// A **File** is a wrapper around one of Rust’s `PathBuf` values, along with
 /// associated data about the file.
 ///
@@ -1007,6 +1066,31 @@ impl<'dir> File<'dir> {
         f::Flags(self.metadata().map_or(0, |md| md.file_attributes()))
     }
 
+    /// Whether this file is a macOS Finder alias, and to what kind of item.
+    ///
+    /// Aliases are regular files, so nothing else costs a syscall. When the
+    /// extended attributes were already read (long view, `--extended`), they
+    /// are reused; otherwise this reads `com.apple.FinderInfo` alone.
+    #[cfg(target_os = "macos")]
+    pub fn alias_kind(&self) -> Option<AliasKind> {
+        if !self.is_file() {
+            return None;
+        }
+        if let Some(attributes) = self.extended_attributes.get() {
+            return attributes
+                .iter()
+                .find(|attribute| attribute.name == FINDER_INFO_XATTR)
+                .and_then(|attribute| attribute.value.as_deref())
+                .and_then(alias_kind_from_finder_info);
+        }
+        read_finder_info(&self.path).and_then(|info| alias_kind_from_finder_info(&info))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn alias_kind(&self) -> Option<AliasKind> {
+        None
+    }
+
     #[cfg(not(any(
         target_os = "macos",
         target_os = "freebsd",
@@ -1134,5 +1218,62 @@ mod filename_test {
     #[cfg(unix)]
     fn topmost() {
         assert_eq!("/", File::filename(Path::new("/")));
+    }
+}
+
+#[cfg(test)]
+mod alias_test {
+    #[cfg(target_os = "macos")]
+    use super::{AliasKind, alias_kind_from_finder_info};
+
+    /// Finder info of an alias to a file, as Finder wrote it on macOS 27
+    /// (`xattr -px com.apple.FinderInfo`): type `alis`, creator `MACS`,
+    /// flags `0x8000`.
+    #[cfg(target_os = "macos")]
+    const FILE_ALIAS: [u8; 32] = [
+        b'a', b'l', b'i', b's', b'M', b'A', b'C', b'S', 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn alias_to_a_file() {
+        assert_eq!(
+            alias_kind_from_finder_info(&FILE_ALIAS),
+            Some(AliasKind::File)
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn alias_to_a_folder() {
+        let mut info = FILE_ALIAS;
+        info[0..4].copy_from_slice(b"fdrp");
+        assert_eq!(alias_kind_from_finder_info(&info), Some(AliasKind::Folder));
+    }
+
+    /// A file with Finder info but no alias flag, e.g. a colour label only.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn finder_info_without_alias_flag() {
+        let mut info = [0_u8; 32];
+        info[9] = 0x0c; // label colour bits
+        assert_eq!(alias_kind_from_finder_info(&info), None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn truncated_finder_info() {
+        assert_eq!(alias_kind_from_finder_info(&FILE_ALIAS[..9]), None);
+        assert_eq!(alias_kind_from_finder_info(&[]), None);
+    }
+
+    /// The source file is not an alias.
+    #[test]
+    fn regular_file_is_not_an_alias() {
+        use super::File;
+        use std::path::PathBuf;
+        let file = File::from_args(PathBuf::from(file!()), None, None, false, false, None);
+        assert_eq!(file.alias_kind(), None);
     }
 }
