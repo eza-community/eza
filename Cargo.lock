@@ -453,6 +453,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_norway",
+ "tempfile",
  "terminal_size",
  "timeago",
  "trycmd",
