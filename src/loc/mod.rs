@@ -269,6 +269,10 @@ where
         collect_jobs(root, is_ignored, &mut jobs);
     }
 
+    count_jobs(&jobs)
+}
+
+fn count_jobs(jobs: &[(PathBuf, &'static Language)]) -> Report {
     let counted: Vec<(&'static Language, LocCounts, &PathBuf)> = jobs
         .par_iter()
         .filter_map(|(path, lang)| {
@@ -342,19 +346,25 @@ where
 pub fn count_roots(roots: &[PathBuf]) -> Report {
     #[cfg(feature = "git")]
     {
-        if let Some(first) = roots.first()
-            && let Ok(repo) = git2::Repository::discover(first)
-        {
-            // `is_path_ignored` wants a path it can resolve against the work
-            // tree; a `./`-prefixed relative path (as produced by walking `.`)
-            // confuses it, so canonicalise first, falling back to the raw path.
-            let is_ignored = |p: &Path| {
-                let resolved = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let mut jobs = Vec::new();
+        for root in roots {
+            let repo = git2::Repository::discover(root).ok();
+            let is_ignored = |path: &Path| {
+                let Some(repo) = &repo else {
+                    return false;
+                };
+                // libgit2 can misinterpret a relative path prefixed with ./.
+                let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
                 repo.is_path_ignored(&resolved).unwrap_or(false)
             };
-            return count_tree(roots, &is_ignored);
+            if roots.len() == 1 {
+                return count_tree(roots, &is_ignored);
+            }
+            collect_jobs(root, &is_ignored, &mut jobs);
         }
+        count_jobs(&jobs)
     }
+    #[cfg(not(feature = "git"))]
     count_tree(roots, &|_: &Path| false)
 }
 
@@ -535,6 +545,26 @@ mod test {
 
     fn count(source: &str, lang: &Language) -> LocCounts {
         LocCounts::from_source(source, lang)
+    }
+
+    #[cfg(feature = "git")]
+    #[test]
+    fn each_root_uses_its_own_ignore_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a");
+        let b = dir.path().join("b");
+        for root in [&a, &b] {
+            git2::Repository::init(root).unwrap();
+            std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+            std::fs::write(root.join("generated.rs"), "a\nb\nc\n").unwrap();
+        }
+        std::fs::write(a.join(".gitignore"), "generated.rs\n").unwrap();
+        std::fs::write(b.join(".gitignore"), "main.rs\n").unwrap();
+
+        let mut roots = [a, b];
+        assert_eq!(count_roots(&roots).total().code, 4);
+        roots.reverse();
+        assert_eq!(count_roots(&roots).total().code, 4);
     }
 
     #[test]
