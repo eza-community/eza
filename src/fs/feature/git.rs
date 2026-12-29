@@ -340,29 +340,35 @@ impl Git {
 /// Paths need to be absolute for them to be compared properly, otherwise
 /// you’d ask a repo about “./README.md” but it only knows about
 /// “/vagrant/README.md”, prefixed by the workdir.
-#[cfg(unix)]
 fn reorient(path: &Path) -> PathBuf {
     use std::env::current_dir;
 
-    // TODO: I’m not 100% on this func tbh
     let path = match current_dir() {
         Err(_) => Path::new(".").join(path),
         Ok(dir) => dir.join(path),
     };
 
-    path.canonicalize().unwrap_or(path)
-}
+    // Canonicalize only the parent directory so that symlinks keep their own
+    // path and Git status is looked up for the link itself, not its target.
+    let canonical = path
+        .parent()
+        .and_then(|parent| parent.canonicalize().ok())
+        .and_then(|parent| path.file_name().map(|name| parent.join(name)))
+        .unwrap_or_else(|| path.clone());
 
-#[cfg(windows)]
-fn reorient(path: &Path) -> PathBuf {
-    let unc_path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    // On Windows UNC path is returned. We need to strip the prefix for it to work.
-    let normal_path = unc_path
-        .as_os_str()
-        .to_str()
-        .unwrap()
-        .trim_start_matches("\\\\?\\");
-    PathBuf::from(normal_path)
+    #[cfg(windows)]
+    {
+        // On Windows UNC path is returned. We need to strip the prefix for it to work.
+        let normal_path = canonical
+            .as_os_str()
+            .to_str()
+            .unwrap()
+            .trim_start_matches("\\\\?\\");
+        PathBuf::from(normal_path)
+    }
+
+    #[cfg(not(windows))]
+    canonical
 }
 
 /// The character to display if the file has been modified, but not staged.
@@ -452,5 +458,30 @@ impl f::SubdirGitRepo {
             },
             branch: None,
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reorient_preserves_symlink_path() {
+        let dir = std::env::temp_dir().join(format!("eza-reorient-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target");
+        let link = dir.join("link");
+        std::fs::write(&target, "content").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let reoriented = reorient(&link);
+
+        assert_eq!(reoriented.file_name(), Some(std::ffi::OsStr::new("link")));
+        assert_eq!(
+            reoriented.parent(),
+            Some(dir.canonicalize().unwrap().as_path())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
