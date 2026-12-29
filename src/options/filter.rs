@@ -104,7 +104,7 @@ impl DotFilter {
             (0, false) => Ok(Self::JustFiles),
 
             // either a single --all or at least one --almost-all is given
-            (1, _) | (0, true) => Ok(Self::Dotfiles),
+            (1, _) | (_, true) => Ok(Self::Dotfiles),
             // more than one --all
             (c, _) => {
                 if matches.get_flag("tree") {
@@ -246,6 +246,28 @@ mod tests {
     fn deduce_dot_filter_almost_all() {
         assert_eq!(
             DotFilter::deduce(&mock_cli(vec!["--almost-all"]), false),
+            Ok(DotFilter::Dotfiles)
+        );
+    }
+
+    #[test]
+    fn deduce_dot_filter_almost_all_overrides_multiple_all() {
+        assert_eq!(
+            DotFilter::deduce(&mock_cli(vec!["--all", "--all", "--almost-all"]), false),
+            Ok(DotFilter::Dotfiles)
+        );
+        assert_eq!(
+            DotFilter::deduce(
+                &mock_cli(vec!["--all", "--all", "--almost-all", "--tree"]),
+                false
+            ),
+            Ok(DotFilter::Dotfiles)
+        );
+        assert_eq!(
+            DotFilter::deduce(
+                &mock_cli(vec!["--all", "--all", "--all", "--almost-all"]),
+                true
+            ),
             Ok(DotFilter::Dotfiles)
         );
     }
