@@ -282,7 +282,11 @@ impl Exa<'_> {
             // We don't know whether this file exists, so we have to try to get
             // the metadata to verify.
             if let Err(e) = f.metadata() {
-                exit_status = 2;
+                exit_status = if e.kind() == ErrorKind::PermissionDenied {
+                    exits::PERMISSION_DENIED
+                } else {
+                    2
+                };
                 writeln!(io::stderr(), "{file_path:?}: {e}")?;
                 continue;
             }
@@ -313,7 +317,7 @@ impl Exa<'_> {
         dir_files: Vec<Dir>,
         mut first: bool,
         is_only_dir: bool,
-        exit_status: i32,
+        mut exit_status: i32,
     ) -> io::Result<i32> {
         let View {
             file_style: file_name::Options { quote_style, .. },
@@ -332,6 +336,7 @@ impl Exa<'_> {
                             dir.path.display(),
                             exits::PERMISSION_DENIED
                         );
+                        exit_status = exits::PERMISSION_DENIED;
                         denied_dirs.push(dir.path);
                         continue;
                     }
@@ -400,10 +405,7 @@ impl Exa<'_> {
                         .collect::<Vec<Dir>>();
 
                     self.print_files(Some(dir), children)?;
-                    match self.print_dirs(child_dirs, false, false, exit_status) {
-                        Ok(_) => (),
-                        Err(e) => return Err(e),
-                    }
+                    exit_status = self.print_dirs(child_dirs, false, false, exit_status)?;
                     continue;
                 }
             }
