@@ -339,8 +339,12 @@ impl<'dir> File<'dir> {
     }
 
     /// The programming language this file is written in, worked out from its
-    /// name or extension, if eza recognises it.
+    /// name or extension, or from the `#!` line of a regular file without an
+    /// extension, if eza recognises it.
     pub fn language(&self) -> Option<&'static crate::loc::Language> {
+        if self.ext.is_none() && self.is_file() {
+            return crate::loc::language_for_path(&self.path, &self.name, None);
+        }
         crate::loc::language_for(&self.name, self.ext.as_deref())
     }
 
