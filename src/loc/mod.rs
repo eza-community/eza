@@ -187,6 +187,37 @@ pub fn language_for(name: &str, ext: Option<&str>) -> Option<&'static Language> 
     ext.and_then(|e| BY_EXTENSION.get(e)).copied()
 }
 
+/// Work out the language of a file at `path` like [`language_for`], falling
+/// back to its `#!` line when it has no extension, so that scripts such as
+/// `bin/deploy` are counted too.
+#[must_use]
+pub fn language_for_path(path: &Path, name: &str, ext: Option<&str>) -> Option<&'static Language> {
+    language_for(name, ext).or_else(|| {
+        if ext.is_some() {
+            return None;
+        }
+        let mut head = [0_u8; 128];
+        let len = std::io::Read::read(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
+        language_for_shebang(&head[..len])
+    })
+}
+
+/// Work out a script’s language from the start of its contents, using the
+/// interpreter named on its `#!` line (directly, or through `env`).
+#[must_use]
+pub fn language_for_shebang(head: &[u8]) -> Option<&'static Language> {
+    let rest = head.strip_prefix(b"#!")?;
+    let line = rest.split(|&b| b == b'\n').next()?;
+    let line = std::str::from_utf8(line).ok()?;
+    let mut words = line.split_whitespace();
+    let mut interpreter = words.next()?.rsplit('/').next()?;
+    if interpreter == "env" {
+        interpreter = words.find(|w| !w.starts_with('-') && !w.contains('='))?;
+    }
+    let interpreter = interpreter.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    BY_INTERPRETER.get(interpreter).copied()
+}
+
 /// The aggregate line counts for a single language across many files.
 #[derive(Debug, Clone)]
 pub struct LangStat {
@@ -311,7 +342,7 @@ where
             .extension()
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase);
-        if let Some(lang) = language_for(name, ext.as_deref()) {
+        if let Some(lang) = language_for_path(path, name, ext.as_deref()) {
             jobs.push((path.to_path_buf(), lang));
         }
         return;
@@ -444,6 +475,26 @@ static BY_FILENAME: Map<&'static str, &'static Language> = phf_map! {
     "Rakefile"       => &RUBY,
     "Gemfile"        => &RUBY,
     "CMakeLists.txt" => &MAKE,
+};
+
+/// Look-up from a `#!` interpreter name, without any version suffix, to its
+/// language.
+static BY_INTERPRETER: Map<&'static str, &'static Language> = phf_map! {
+    "sh"      => &SHELL,
+    "bash"    => &SHELL,
+    "dash"    => &SHELL,
+    "zsh"     => &SHELL,
+    "ksh"     => &SHELL,
+    "fish"    => &FISH,
+    "python"  => &PYTHON,
+    "ruby"    => &RUBY,
+    "perl"    => &PERL,
+    "node"    => &JAVASCRIPT,
+    "lua"     => &LUA,
+    "pwsh"    => &POWERSHELL,
+    "elixir"  => &ELIXIR,
+    "Rscript" => &R,
+    "julia"   => &JULIA,
 };
 
 /// Look-up from a (lowercase) extension to its language.
@@ -617,5 +668,44 @@ mod test {
     fn detects_language_by_filename() {
         assert_eq!(language_for("Makefile", None), Some(&MAKE));
         assert_eq!(language_for("Dockerfile", Some("")), Some(&DOCKER));
+    }
+
+    #[test]
+    fn detects_language_by_shebang() {
+        assert_eq!(language_for_shebang(b"#!/bin/sh\necho hi\n"), Some(&SHELL));
+        assert_eq!(language_for_shebang(b"#!/usr/bin/env bash\n"), Some(&SHELL));
+        assert_eq!(
+            language_for_shebang(b"#! /usr/bin/python3.12 -u\n"),
+            Some(&PYTHON)
+        );
+        assert_eq!(
+            language_for_shebang(b"#!/usr/bin/env -S node --no-warnings\n"),
+            Some(&JAVASCRIPT)
+        );
+        assert_eq!(
+            language_for_shebang(b"#!/usr/bin/env FOO=1 ruby\n"),
+            Some(&RUBY)
+        );
+        assert_eq!(language_for_shebang(b"#!/usr/bin/awk -f\n"), None);
+        assert_eq!(language_for_shebang(b"echo no shebang\n"), None);
+        assert_eq!(language_for_shebang(b""), None);
+    }
+
+    #[test]
+    fn extensionless_script_is_counted_by_shebang() {
+        let dir = std::env::temp_dir().join(format!("eza-loc-shebang-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("deploy");
+        std::fs::write(&script, "#!/bin/sh\n# deploy\necho hi\n").unwrap();
+        let notes = dir.join("notes.txt");
+        std::fs::write(&notes, "#!/bin/sh\n").unwrap();
+        assert_eq!(language_for_path(&script, "deploy", None), Some(&SHELL));
+        assert_eq!(language_for_path(&notes, "notes.txt", Some("txt")), None);
+
+        let report = count_tree(std::slice::from_ref(&dir), &|_| false);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(report.total_files(), 1);
+        assert_eq!(report.total().code, 1);
+        assert_eq!(report.total().comments, 2);
     }
 }
