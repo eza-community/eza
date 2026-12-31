@@ -357,6 +357,7 @@ impl Exa<'_> {
                     Style::default(),
                     Style::default(),
                     quote_style,
+                    self.theme.ui.colourful != Some(false),
                 );
                 writeln!(&mut self.writer, "{}:", ANSIStrings(&bits))?;
             }
