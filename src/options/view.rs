@@ -403,11 +403,27 @@ impl TimeFormat {
             recent => recent.map(std::string::ToString::to_string),
         };
 
+        if has_invalid_format_item(non_recent)
+            || recent.as_deref().is_some_and(has_invalid_format_item)
+        {
+            let error_middle = format!(
+                "{}{}",
+                "Custom timestamp format is invalid, ",
+                "please check the chrono format string after the +."
+            );
+            return Err(format!("{error_header}{error_middle}{error_footer}"));
+        }
+
         Ok(TimeFormat::Custom {
             non_recent: String::from(non_recent),
             recent,
         })
     }
+}
+
+/// Chrono turns unknown specifiers into `Item::Error`, which panics later in `to_string`.
+fn has_invalid_format_item(fmt: &str) -> bool {
+    chrono::format::StrftimeItems::new(fmt).any(|item| matches!(item, chrono::format::Item::Error))
 }
 
 impl TimeFormat {
@@ -837,6 +853,25 @@ mod tests {
                 non_recent: String::from("%Y-%b-%d"),
                 recent: None
             }
+        );
+    }
+
+    #[test]
+    fn time_format_rejects_unsupported_specifier() {
+        for value in ["+%T.%N", "+%", "+%Y\n%"] {
+            let err = TimeFormat::try_from_str(value).unwrap_err();
+            assert!(
+                err.contains("Custom timestamp format is invalid"),
+                "unexpected error for {value:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn time_format_accepts_recent_and_non_recent_formats() {
+        assert!(
+            TimeFormat::try_from_str("+%Y-%m-%d %H\n--%m-%d %H:%M").is_ok(),
+            "valid custom format should parse"
         );
     }
 
