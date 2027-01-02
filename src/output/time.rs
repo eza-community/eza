@@ -97,7 +97,7 @@ fn default(time: &DateTime<FixedOffset>) -> String {
 /// Conversely, a char can have a width of zero (like combining diacritics)
 fn short_month_padding(max_month_width: usize, month: &str) -> usize {
     let shift = month.chars().count() as isize - UnicodeWidthStr::width(month) as isize;
-    (max_month_width as isize + shift) as usize
+    max_month_width.saturating_add_signed(shift)
 }
 
 fn iso(time: &DateTime<FixedOffset>) -> String {
@@ -146,15 +146,22 @@ static CURRENT_YEAR: LazyLock<i32> = LazyLock::new(|| Local::now().year());
 static LOCALE: LazyLock<locale::Time> =
     LazyLock::new(|| locale::Time::load_user_locale().unwrap_or_else(|_| locale::Time::english()));
 
-static MAX_MONTH_WIDTH: LazyLock<usize> = LazyLock::new(|| {
+static MAX_MONTH_WIDTH: LazyLock<usize> =
+    LazyLock::new(|| max_month_width(|i| LOCALE.short_month_name(i)));
+
+fn max_month_width<F, S>(short_month_name: F) -> usize
+where
+    F: Fn(usize) -> S,
+    S: AsRef<str>,
+{
     // Some locales use a three-character wide month name (Jan to Dec);
     // others vary between three to four (1月 to 12月, juil.). We check each month width
     // to detect the longest and set the output format accordingly.
-    (0..11)
-        .map(|i| UnicodeWidthStr::width(&*LOCALE.short_month_name(i)))
+    (0..12)
+        .map(|i| UnicodeWidthStr::width(short_month_name(i).as_ref()))
         .max()
         .unwrap()
-});
+}
 
 #[cfg(test)]
 mod test {
@@ -167,6 +174,22 @@ mod test {
         let padding = short_month_padding(max_month_width, month);
         let final_str = format!("{month:<padding$}");
         assert_eq!(max_month_width, UnicodeWidthStr::width(final_str.as_str()));
+    }
+
+    #[test]
+    fn max_month_width_includes_december() {
+        let months = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec.",
+        ];
+        assert_eq!(max_month_width(|i| months[i]), 4);
+    }
+
+    #[test]
+    fn short_month_padding_does_not_underflow() {
+        // A wide month name whose extra display width exceeds max_month_width
+        // must saturate to 0 instead of wrapping to usize::MAX.
+        let padding = short_month_padding(1, "\u{6708}\u{6708}");
+        assert_eq!(padding, 0);
     }
 
     #[test]
